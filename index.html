@@ -293,11 +293,10 @@ function rSetup(){
     <p class="note">출제 순서는 1번 모둠부터입니다. 모둠마다 작은 화이트보드나 종이를 준비해 주세요.</p>
    </div>
    <div class="panel"><h2>진행 방식</h2>
-    <p class="note" style="font-size:17px"><b>${S.teams.length*2}라운드</b> · 1번 모둠부터 한 바퀴 돈 뒤, 역순으로 한 바퀴 더 돕니다(배점 2배).<br>정답 모둠 +1점 · 아무도 못 맞히면 출제 모둠이 1차 +1 · 2차 +2 · 3차 +3점</p>
+    <p class="note" style="font-size:17px"><b>${S.teams.length*2}라운드</b> · 1번 모둠부터 한 바퀴 돈 뒤, 역순으로 한 바퀴 더 돕니다(배점 2배).<br>정답 모둠 +1점 · 아무도 못 맞히면 출제 모둠이 1차 +1 · 2차 +2 · 3차 +3점(모두 합산)<br>차수마다 95% 이상인 단어가 나오면 힌트를 멈추고 정답을 받습니다.</p>
     <div class="row"><span>힌트 제한 시간</span>${seg("hintMin",[3,5,10,15],"분")}</div>
     <div class="row"><span>힌트 최대 개수</span>${seg("maxHints",[5,10],"개")}</div>
     <div class="row"><span>정답 적는 시간</span>${seg("ansSec",[20,30,60],"초")}</div>
-    <div class="row"><span>출제 모둠 점수</span><span class="seg" data-k="acc"><button type="button" class="${c.acc?"on":""}" data-v="1">차수마다 더하기</button><button type="button" class="${c.acc?"":"on"}" data-v="0">마지막 차수만</button></span></div>
     <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨":"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"}</span>
     <div class="go">${resume?`<button class="btn gold" id="resume" type="button">하던 게임 이어 하기</button>`:""}
       <button class="btn" id="rules" type="button">규칙 설명 듣기</button><button class="btn ${resume?"ghost":"gold"}" id="start" type="button">바로 시작</button></div>
@@ -380,7 +379,7 @@ function rPlay(){
   let ctl="";
   if(isHint){const stop=R.locked||R.busy;
     ctl=`<input id="hin" maxlength="10" autocomplete="off" placeholder="힌트 단어" aria-label="힌트 단어" ${stop?"disabled":""}><button class="btn" id="hgo" type="button" ${stop?"disabled":""}>힌트 제시</button>
-     <span class="msg">${R.locked?"힌트 제시가 종료되었습니다":""}</span><span class="sp"></span><button class="btn gold" id="toans" type="button" ${R.busy||!R.hints.length?"disabled":""}>정답 받기</button>`;}
+     <span class="msg">${R.locked?"힌트 제시가 종료되었습니다":`${c.th}% 이상인 단어가 나오면 정답을 받습니다`}</span><span class="sp"></span><button class="btn gold" id="toans" type="button" ${R.busy||!R.locked?"disabled":""}>정답 받기</button>`;}
   else if(R.mode==="write")ctl=`<span class="msg">출제자의 히든 워드를 적어 주십시오</span><span class="sp"></span><button class="btn ghost" id="skipw" type="button">시간 끝내기</button>`;
   else if(R.mode==="show")ctl=`<span class="msg">정답을 제시해 주십시오 · 보드를 들어 주세요</span><span class="sp"></span><button class="btn ghost" id="more" type="button">정답자 없음 · 출제 +${S.cfg.acc?(R.stage+1)*mult():(R.stage+1)*mult()-R.gain}점</button><button class="btn gold" id="open" type="button">정답자 있음 · 히든 워드 공개</button>`;
   else if(R.mode==="mark")ctl=`<span class="msg">정답: ${esc(R.word)} · 맞힌 모둠을 누른 뒤 점수를 반영합니다</span><span class="sp"></span><button class="btn gold" id="apply" type="button">점수 반영</button>`;

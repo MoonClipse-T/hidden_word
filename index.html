@@ -307,7 +307,7 @@ function rSetup(){
     <div class="row"><span>힌트 제한 시간</span>${seg("hintMin",[3,5,10,15],"분")}</div>
     <div class="row"><span>힌트 최대 개수</span>${seg("maxHints",[5,10],"개")}</div>
     <div class="row"><span>정답 적는 시간</span>${seg("ansSec",[20,30,60],"초")}</div>
-    <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨":"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+aiWhy+")":"")}</span>${sampleFn?"":`<button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button>`}
+    <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨":"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+aiWhy+")":"")}</span>${sampleFn?"":`<button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">인공 지능 판정으로 하기 (Claude 로그인 필요) ↗</a>`}
     <div class="go">${resume?`<button class="btn gold" id="resume" type="button">하던 게임 이어 하기</button>`:""}
       <button class="btn" id="rules" type="button">규칙 설명 듣기</button><button class="btn ${resume?"ghost":"gold"}" id="start" type="button">바로 시작</button></div>
    </div></div>`;

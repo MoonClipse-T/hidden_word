@@ -524,7 +524,7 @@ function rPlay(){
   if(R.mode==="done")$("#nextr").onclick=()=>{S.turn++;S.round=null;hush();go(S.turn>=total()?"final":"dealer");};
   clearInterval(timer);
   if(isHint&&!R.locked)timer=setInterval(()=>{if(R.busy)return;R.left--;tickUI(R.left,c.hintMin*60);
-      if(R.left<=0){clearInterval(timer);R.locked=true;save();rPlay();say("timeup");}else if(R.left%5===0)save();},1000);
+      if(R.left<=0){clearInterval(timer);R.locked=true;save();rPlay();say("timeup").then(()=>{if(sampleFn&&S.round===R&&S.phase==="play"&&R.mode==="hint")aiHint("time");});}else if(R.left%5===0)save();},1000);
   if(R.mode==="write")timer=setInterval(()=>{R.aleft--;tickUI(R.aleft,c.ansSec);
       if(R.aleft===10)say("ten");if(R.aleft===5)say("count");if(R.aleft<=5&&R.aleft>0&&!S.cfg.voice)sfx.tick();
       if(R.aleft<=0)endWrite();},1000);
@@ -555,7 +555,7 @@ async function submitHint(){
   await sleep(hi?3200:2600);o.remove();
   R.hints.push({w,s:res.score,st:R.stage,fresh:true,sense:res.sense||""});R.busy=false;
   if(hi){R.locked=true;save();rPlay();say("over95");}
-  else if(stHints(R)>=c.maxHints){R.locked=true;save();rPlay();toast("힌트 "+c.maxHints+"개를 모두 제시했습니다");if(sampleFn)await aiHint();}
+  else if(stHints(R)>=c.maxHints){R.locked=true;save();rPlay();toast("힌트 "+c.maxHints+"개를 모두 제시했습니다");if(sampleFn)await aiHint("count");}
   else{save();rPlay();say("next");}
 }
 /* 힌트를 다 써도 95%를 못 넘으면 인공 지능이 히든 워드와 가장 가까운 단어를 직접 제시한다 */
@@ -577,11 +577,11 @@ async function aiCandidates(hidden,used,n){
   await Promise.all(Array.from({length:Math.min(5,ws.length)},worker));
   return out.sort((a,b)=>b.score-a.score);
 }
-async function aiHint(){
+async function aiHint(why){
   const R=S.round,c=S.cfg;if(!sampleFn||R.hints.some(h=>h.ai&&h.st===R.stage))return;
   R.busy=true;rPlay();
   const FAC=["의미적 거리","문맥적 공생","관계적 구조"];
-  const o=overlay(`<div class="ovt">힌트 ${c.maxHints}개로 ${c.th}%를 넘지 못했습니다
+  const o=overlay(`<div class="ovt">${why==="time"?"제한 시간 안에":"힌트 "+c.maxHints+"개로"} ${c.th}%를 넘지 못했습니다
 인공 지능이 히든 워드와 가장 가까운 단어를 제시합니다</div><div class="fac">${FAC.map(f=>`<div>${f}</div>`).join("")}</div>`);
   say("reveal");sfx.rev();
   let best=null;

@@ -193,12 +193,15 @@ button.sc{background:rgba(27,22,48,.25);border:2px dashed rgba(255,255,255,.6)}
 .rk:first-child{background:#fff8d6;border-color:#e8c93b;transform:scale(1.12);margin-bottom:10px}
 .rk .o{font:800 30px var(--display);color:var(--violet-deep)}.rk .p{text-align:right;font:800 32px var(--display);color:var(--crimson)}
 .mute{position:absolute;right:84px;top:50px;z-index:40}
+.home{position:absolute;left:84px;top:96px;z-index:40}
+.dealer .back{position:absolute;left:84px;top:150px}
 </style>
 </head>
 <body>
 <div id="stage">
   <div class="frame"><i></i><i></i><i></i><i></i></div>
   <div id="view"></div>
+  <button class="btn ghost sm home" id="home" type="button">처음 화면 · 설정</button>
   <button class="btn ghost sm mute" id="mute" type="button">음성 켜짐</button>
 </div>
 <script>
@@ -251,6 +254,9 @@ function beep(f=880,d=.12,type="sine",g=.12,when=0){try{AC=AC||new (window.Audio
   const t=AC.currentTime+when;v.gain.setValueAtTime(g,t);v.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(v).connect(AC.destination);o.start(t);o.stop(t+d);}catch(e){}}
 const sfx={tick:()=>beep(1200,.05,"square",.05),rev:()=>{beep(220,.5,"sawtooth",.07);beep(440,.4,"sine",.1,.15);beep(880,.5,"sine",.1,.3);},
   hi:()=>[523,659,784,1047].forEach((f,i)=>beep(f,.35,"triangle",.12,i*.11)),lo:()=>beep(300,.3,"triangle",.1),bad:()=>{beep(180,.25,"square",.08);beep(140,.35,"square",.08,.2);}};
+/* 처음 화면: 지금 판을 그대로 두고 설정으로 간다. 설정에서 "하던 게임 이어 하기"로 돌아온다(바꾼 설정 반영) */
+$("#home").onclick=()=>{if(S.phase==="setup")return;if(S.round&&S.round.busy)return toast("인공 지능 판정이 끝난 뒤에 눌러 주세요");
+  clearInterval(timer);timer=null;hush();rTok++;saved=JSON.parse(JSON.stringify(S));S.phase="setup";render();};
 $("#mute").onclick=()=>{S.cfg.voice=!S.cfg.voice;if(!S.cfg.voice)hush();$("#mute").textContent=S.cfg.voice?"음성 켜짐":"음성 꺼짐";save();};
 
 /* ---------- 인공 지능 (Claude) ---------- */
@@ -362,7 +368,7 @@ valid 규칙: 힌트는 한글 명사여야 한다. 사람·상표·작품·지�
 
 /* ---------- 화면 전환 ---------- */
 function go(phase){S.phase=phase;save();render();}
-function render(){clearInterval(timer);timer=null;$$(".ov",stage).forEach(e=>e.remove());
+function render(){clearInterval(timer);timer=null;$$(".ov",stage).forEach(e=>e.remove());$("#home").style.display=S.phase==="setup"?"none":"";
   ({setup:rSetup,rules:rRules,dealer:rDealer,play:rPlay,final:rFinal}[S.phase]||rSetup)();}
 
 /* ---------- 1. 설정 ---------- */
@@ -392,7 +398,8 @@ function rSetup(){
   if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();connectAI();};
   $("#rules").onclick=()=>begin("rules");
   $("#start").onclick=()=>{begin("dealer");};
-  if(resume)$("#resume").onclick=()=>{const v=S.cfg.voice;S=saved;saved=null;S.cfg.voice=v;if(S.round)S.round.busy=false;render();};
+  if(resume)$("#resume").onclick=()=>{names();if(saved.teams.length!==S.teams.length)return toast("모둠 수를 바꾸면 이어 할 수 없습니다 · 새로 시작해 주세요");
+    const cfg=S.cfg,nm=S.teams.map(t=>t.name);S=saved;saved=null;S.cfg=cfg;nm.forEach((n,i)=>S.teams[i].name=n);if(S.round)S.round.busy=false;save();render();};
 }
 
 /* ---------- 2. 규칙 설명 ---------- */
@@ -441,16 +448,19 @@ function rDealer(){
     S.turn===nT()?say("double","pick"):say("pick");
     $("#d1").onclick=()=>{R.step=1;rDealer();};$("#d2").onclick=()=>{R.step=3;rDealer();};}
   else if(R.step===1){view.innerHTML=head+`<div class="dealer"><p>봉투 하나를 선택하십시오</p><div class="envs">${ENVC.map((_,i)=>envHTML(i,"button")).join("")}</div></div>`;
-    $$("button.env").forEach(b=>b.onclick=()=>{R.pickEnv=+b.dataset.i;R.step=2;sfx.lo();rDealer();});}
+    back("처음으로",0);$$("button.env").forEach(b=>b.onclick=()=>{R.pickEnv=+b.dataset.i;R.step=2;sfx.lo();rDealer();});}
   else if(R.step===2){const ws=R.env[R.pickEnv];view.innerHTML=head+`<div class="dealer">${envHTML(R.pickEnv)}<p>이번 라운드의 히든 워드를 선택하십시오</p><div class="cards">${ws.map(w=>`<button class="card" type="button">${esc(w)}</button>`).join("")}</div></div>`;
-    $$("button.card").forEach(b=>b.onclick=()=>setWord(b.textContent));}
+    back("봉투 다시 고르기",1);$$("button.card").forEach(b=>b.onclick=()=>setWord(b.textContent));}
   else if(R.step===3){view.innerHTML=head+`<div class="dealer"><p>히든 워드를 입력하십시오<br><span style="font-size:20px;font-weight:500">글자는 점으로 가려집니다. 한글 명사 한 단어만 됩니다.</span></p>
      <div class="ctl" style="position:static;width:auto"><input id="hwin" class="masked" autocomplete="off" maxlength="8" aria-label="히든 워드"><button class="btn gold" id="hwok" type="button">결정</button><button class="btn ghost" id="hwbk" type="button">봉투로 돌아가기</button></div></div>`;
     const ok=()=>{const w=$("#hwin").value.trim();if(!/^[가-힣]{1,8}$/.test(w))return toast("한글 한 단어만 입력할 수 있습니다");setWord(w);};
     $("#hwok").onclick=ok;$("#hwin").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)ok();};$("#hwbk").onclick=()=>{R.step=1;rDealer();};$("#hwin").focus();}
   else{view.innerHTML=head+`<div class="dealer"><div class="hex big"><span>?</span></div><p>히든 워드가 결정되었습니다.<br>모두 화면을 봐 주십시오.</p><button class="btn gold" id="d9" type="button">힌트 제시 시작</button></div>`;
-    $("#d9").onclick=()=>{go("play");say("hint");};}
+    $("#d9").onclick=()=>{go("play");say("hint");};
+    back("히든 워드 다시 고르기",R.pickEnv!=null&&R.env[R.pickEnv].includes(R.word)?2:3,()=>{S.used=S.used.filter(w=>w!==R.word);R.word=null;});}
   function setWord(w){R.word=w;S.used.push(w);R.step=9;hush();save();rDealer();}
+  function back(label,step,undo){const b=document.createElement("button");b.className="btn ghost sm back";b.type="button";b.textContent="← "+label;
+    b.onclick=()=>{if(undo)undo();R.step=step;hush();save();rDealer();};$(".dealer").appendChild(b);}
 }
 
 /* ---------- 4. 힌트 · 정답 ---------- */

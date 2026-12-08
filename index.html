@@ -94,6 +94,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd84a;outline-offse
 .env.used{filter:grayscale(1) brightness(.6);cursor:default}
 button.env:not(.used):hover{transform:translateY(-6px);transition:transform .15s}
 .cards{display:flex;gap:18px}
+.card:disabled{opacity:.35;text-decoration:line-through;cursor:default;box-shadow:none}
+.envs.sm{grid-template-columns:repeat(4,220px);gap:22px 30px}.envs.sm .env{width:220px;height:96px}
+.envs .nm{display:block;text-align:center;font:700 22px var(--body);color:#fff;text-shadow:0 2px 4px #000;margin-top:8px}
 .card{font:800 34px var(--display);padding:16px 30px;background:linear-gradient(#ece7fd,#c9bff0);border:3px solid #6c5fb0;border-radius:6px;color:var(--violet-deep);box-shadow:0 6px 14px rgba(0,0,0,.35)}
 .card.pick{transform:translateY(-26px) scale(1.15);background:#fff;border-color:#e8c93b;transition:transform .5s 1.6s}
 button.card:hover{background:#fff}
@@ -216,7 +219,8 @@ function fit(){const s=Math.min(innerWidth/1600,innerHeight/900);stage.style.tra
 addEventListener("resize",fit);fit();
 
 const TOKEN=`<svg class="token" viewBox="0 0 60 70" aria-hidden="true"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2f8f"/><stop offset="1" stop-color="#8a1c3c"/></linearGradient></defs><polygon points="4,31 56,31 30,69" fill="url(#tg)"/><polygon points="30,0 45,15 30,30 15,15" fill="#f1c6c2"/><polygon points="30,0 45,15 30,10 15,15" fill="#1b1630"/></svg>`;
-const ENVC=["#c9252c","#f1dc1e","#3f8a4a","#1e9be0","#1c5fc2","#b9a5ea"];
+const ENVC=["#c9252c","#f1dc1e","#3f8a4a","#1e9be0","#1c5fc2","#b9a5ea","#f08a24","#e85d9a"];
+const ENVN=["빨강","노랑","초록","하늘","파랑","보라","주황","분홍"];
 const envHTML=(i,tag="div",extra="")=>`<${tag} class="env ${extra}" data-i="${i}" style="background:${ENVC[i]}" ${tag==="button"?'type="button" aria-label="봉투 '+(i+1)+'"':""}><svg viewBox="0 0 300 130" preserveAspectRatio="none"><polyline points="0,0 150,62 300,0" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="2"/></svg></${tag}>`;
 const TITLE=`<div class="title"><span class="badge">학기말 매치</span><h1>히든 워드</h1></div>`;
 
@@ -232,6 +236,13 @@ const BANK=("바다 하늘 구름 바람 나무 꽃 강 산 별 달 태양 눈 �
 "병원 의사 약 주사 감기 경찰 소방관 요리사 가수 화가 과학자 농부 "+
 "사랑 꿈 용기 거짓말 여행 생일 선물 소풍 명절 크리스마스 "+
 "지구 우주 화산 지진 얼음 불 물 빛 전기 자석 온도").split(" ");
+
+/* 중의어: 봉투마다 하나씩 넣는다. 뜻이 둘 이상이라 힌트로 헷갈리게 만들 수 있는 말(12-08) */
+const HOMO="배 눈 다리 말 밤 차 사과 의사 용기 대기 감 김 병 벌 절 풀 손 바람 굴 상".split(" ");
+const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;};
+/* 봉투는 게임 처음에 모둠마다 한 번 정한다: 색 하나 · 중의어 1개 + 단어 4개. 게임 끝까지 그대로이고, 고른 단어는 다시 못 고른다 */
+function deal(){const n=S.teams.length,cols=shuf(ENVC.map((_,i)=>i)),hs=shuf(HOMO),pool=shuf(BANK.filter(w=>!HOMO.includes(w)));
+  S.envs=S.teams.map((_,i)=>({c:cols[i],w:shuf([hs[i],...pool.slice(i*4,i*4+4)])}));S.used=[];}
 
 /* ---------- 상태 ---------- */
 const DEF={phase:"setup",teams:["1모둠","2모둠","3모둠","4모둠","5모둠","6모둠"].map(n=>({name:n,score:0})),
@@ -395,7 +406,7 @@ function rSetup(){
   $("#tn").onclick=e=>{const b=e.target.closest("button");if(!b)return;names();const n=+b.dataset.v;
     while(S.teams.length<n)S.teams.push({name:(S.teams.length+1)+"모둠",score:0});S.teams.length=n;rSetup();};
   $$(".seg[data-k]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;names();c[sg.dataset.k]=+b.dataset.v;rSetup();});
-  const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;S.used=[];S.round=null;S.ri=0;saved=null;go(ph);};
+  const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;go(ph);};
   if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();connectAI();};
   $("#rules").onclick=()=>begin("rules");
   $("#start").onclick=()=>{begin("dealer");};
@@ -415,8 +426,8 @@ const MINI=(chips,extra="")=>`<div class="a" style="display:flex;gap:26px;align-
    <div class="zone hi" style="background:var(--navy);color:#fff;display:grid;place-items:center;font:700 16px var(--display)">99.9%<br>~95.0%</div><div style="background:#f1eefa;padding:12px;display:flex;gap:10px;align-items:center">${chips[0]||""}</div>
    <div style="background:#5340b8;color:#fff;display:grid;place-items:center;font:700 16px var(--display)">94.9%<br>~00.0%</div><div style="background:#f1eefa;padding:12px;display:flex;gap:10px;flex-wrap:wrap;align-content:flex-start">${chips[1]||""}</div></div>${extra}</div>`;
 const RULES=[
- {v:"r1",t:"출제자는 딜러룸에 들어가\n명사 5개가 담긴 봉투 중 하나를 선택합니다",h:()=>`<div class="envs">${ENVC.map((_,i)=>`<div class="a d${i%3+1}">${envHTML(i)}</div>`).join("")}</div>`},
- {v:"r2",t:"5개의 단어를 확인한 뒤\n자신의 히든 워드 1개를 선택합니다",h:()=>`<div class="cards">${["꽃","바다","휴지","사과","시계"].map((w,i)=>`<div class="card a d${i+1} ${i===1?"pick":""}">${w}</div>`).join("")}</div>`},
+ {v:"r1",t:"모둠마다 자기 색의 봉투를 하나씩 받습니다\n봉투에는 명사 5개가 담겨 있습니다",h:()=>`<div class="envs ${S.teams.length>6?"sm":""}">${S.teams.map((t,i)=>`<div class="a d${i%4+1}">${envHTML(S.envs?S.envs[i].c:i)}<span class="nm">${esc(t.name)}</span></div>`).join("")}</div>`},
+ {v:"r2",t:"출제자는 딜러룸에서 자기 봉투를 열어 히든 워드 1개를 선택합니다\n한 번 고른 단어는 다시 고를 수 없습니다",h:()=>`<div class="cards">${["꽃","바다","휴지","사과","시계"].map((w,i)=>`<button type="button" class="card a d${i+1} ${i===1?"pick":""}" ${i===3?"disabled":""}>${w}</button>`).join("")}</div>`},
  {v:"r3",t:"출제자는 히든 워드와 관련된 단어를 힌트로 제시합니다\n힌트는 한글로, 명사형만 제시할 수 있습니다",h:()=>`<div class="tokens">${[0,1,2,3,4,5].map(i=>`<div class="tk a d${Math.min(i+1,5)}">${i===0?'<span class="sun">선</span><span class="say a d5">해양</span>':""}${TOKEN}</div>`).join("")}</div>`},
  {v:"r4",t:"힌트 단어를 제시하면 히든 워드와의 유사도 수치가 공개됩니다\n유사도는 인공 지능 시스템을 통해 산출됩니다",h:()=>`<div style="display:flex;flex-direction:column;align-items:center;gap:30px"><div class="chip a" style="font-size:40px;padding:12px 34px">해양</div><div class="pc a d4"><div>해양 (96.2%)</div></div></div>`},
  {v:"r5",t:"의미적 거리\n단어의 뜻과 개념적 특징이 얼마나 겹치는지 분석합니다",h:()=>NET("sem")},
@@ -439,26 +450,27 @@ function rRules(){const i=S.ri||0,sc=RULES[i],tok=++rTok;
 const nT=()=>S.teams.length, total=()=>nT()*2, setterI=()=>S.turn<nT()?S.turn:2*nT()-1-S.turn, mult=()=>S.turn<nT()?1:2;
 function rDealer(){
   if(S.turn>=total())return go("final");
-  if(!S.round||S.round.turn!==S.turn){const pool=BANK.filter(w=>!S.used.includes(w)).sort(()=>Math.random()-.5);
-    S.round={turn:S.turn,env:[0,1,2,3,4,5].map(i=>pool.slice(i*5,i*5+5)),word:null,stage:0,hints:[],mode:"hint",left:S.cfg.hintMin*60,locked:false,busy:false,correct:[],step:0,delta:S.teams.map(()=>0),gain:0,failed:false};save();}
+  if(!S.envs||S.envs.length!==nT())deal();
+  const E=S.envs[setterI()];
+  if(!S.round||S.round.turn!==S.turn){
+    S.round={turn:S.turn,word:null,stage:0,hints:[],mode:"hint",left:S.cfg.hintMin*60,locked:false,busy:false,correct:[],step:0,delta:S.teams.map(()=>0),gain:0,failed:false};save();}
   const R=S.round,who=S.teams[setterI()].name;
   const head=`<div class="rbadge"><div class="dia">${TOKEN}</div><div class="txt">Round ${S.turn+1}${mult()>1?" · 2배":""}</div><span class="who">출제 ${esc(who)}</span></div>`+TITLE;
   if(R.step===0){view.innerHTML=head+`<div class="dealer"><p>${S.turn===nT()?"지금부터 역순으로 진행하며, 모든 배점은 2배가 됩니다.<br>":""}${esc(who)}, 딜러룸으로 와 주십시오.<br>나머지 모둠은 눈을 감거나 뒤로 돌아앉습니다.</p>
      <p style="font-size:20px;font-weight:500">선생님: 교실 화면에 단어가 비치지 않게 프로젝터를 잠시 가리거나 화면 정지(Freeze)를 눌러 주세요.</p>
-     <div style="display:flex;gap:12px"><button class="btn gold" id="d1" type="button">봉투 고르기</button><button class="btn ghost" id="d2" type="button">단어를 직접 입력</button></div></div>`;
+     <div style="display:flex;flex-direction:column;align-items:center;gap:8px">${envHTML(E.c)}<span style="font:700 20px var(--body);color:#fff">${esc(who)}의 봉투 · ${ENVN[E.c]}</span></div>
+     <div style="display:flex;gap:12px"><button class="btn gold" id="d1" type="button">봉투 열기</button><button class="btn ghost" id="d2" type="button">단어를 직접 입력</button></div></div>`;
     S.turn===nT()?say("double","pick"):say("pick");
-    $("#d1").onclick=()=>{R.step=1;rDealer();};$("#d2").onclick=()=>{R.step=3;rDealer();};}
-  else if(R.step===1){view.innerHTML=head+`<div class="dealer"><p>봉투 하나를 선택하십시오</p><div class="envs">${ENVC.map((_,i)=>envHTML(i,"button")).join("")}</div></div>`;
-    back("처음으로",0);$$("button.env").forEach(b=>b.onclick=()=>{R.pickEnv=+b.dataset.i;R.step=2;sfx.lo();rDealer();});}
-  else if(R.step===2){const ws=R.env[R.pickEnv];view.innerHTML=head+`<div class="dealer">${envHTML(R.pickEnv)}<p>이번 라운드의 히든 워드를 선택하십시오</p><div class="cards">${ws.map(w=>`<button class="card" type="button">${esc(w)}</button>`).join("")}</div></div>`;
-    back("봉투 다시 고르기",1);$$("button.card").forEach(b=>b.onclick=()=>setWord(b.textContent));}
+    $("#d1").onclick=()=>{R.step=2;sfx.lo();rDealer();};$("#d2").onclick=()=>{R.step=3;rDealer();};}
+  else if(R.step===2){view.innerHTML=head+`<div class="dealer">${envHTML(E.c)}<p>이번 라운드의 히든 워드를 선택하십시오${E.w.some(w=>S.used.includes(w))?`<br><span style="font-size:20px;font-weight:500">줄 그은 단어는 이미 고른 단어라 다시 고를 수 없습니다</span>`:""}</p><div class="cards">${E.w.map(w=>`<button class="card" type="button" ${S.used.includes(w)?"disabled":""}>${esc(w)}</button>`).join("")}</div></div>`;
+    back("처음으로",0);$$("button.card:not(:disabled)").forEach(b=>b.onclick=()=>setWord(b.textContent));}
   else if(R.step===3){view.innerHTML=head+`<div class="dealer"><p>히든 워드를 입력하십시오<br><span style="font-size:20px;font-weight:500">글자는 점으로 가려집니다. 한글 명사 한 단어만 됩니다.</span></p>
      <div class="ctl" style="position:static;width:auto"><input id="hwin" class="masked" autocomplete="off" maxlength="8" aria-label="히든 워드"><button class="btn gold" id="hwok" type="button">결정</button><button class="btn ghost" id="hwbk" type="button">봉투로 돌아가기</button></div></div>`;
     const ok=()=>{const w=$("#hwin").value.trim();if(!/^[가-힣]{1,8}$/.test(w))return toast("한글 한 단어만 입력할 수 있습니다");setWord(w);};
-    $("#hwok").onclick=ok;$("#hwin").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)ok();};$("#hwbk").onclick=()=>{R.step=1;rDealer();};$("#hwin").focus();}
+    $("#hwok").onclick=ok;$("#hwin").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)ok();};$("#hwbk").onclick=()=>{R.step=0;rDealer();};$("#hwin").focus();}
   else{view.innerHTML=head+`<div class="dealer"><div class="hex big"><span>?</span></div><p>히든 워드가 결정되었습니다.<br>모두 화면을 봐 주십시오.</p><button class="btn gold" id="d9" type="button">힌트 제시 시작</button></div>`;
     $("#d9").onclick=()=>{go("play");say("hint");};
-    back("히든 워드 다시 고르기",R.pickEnv!=null&&R.env[R.pickEnv].includes(R.word)?2:3,()=>{S.used=S.used.filter(w=>w!==R.word);R.word=null;});}
+    back("히든 워드 다시 고르기",E.w.includes(R.word)?2:3,()=>{S.used=S.used.filter(w=>w!==R.word);R.word=null;});}
   function setWord(w){R.word=w;S.used.push(w);R.step=9;hush();save();rDealer();}
   function back(label,step,undo){const b=document.createElement("button");b.className="btn ghost sm back";b.type="button";b.textContent="← "+label;
     b.onclick=()=>{if(undo)undo();R.step=step;hush();save();rDealer();};$(".dealer").appendChild(b);}

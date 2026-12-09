@@ -83,6 +83,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd84a;outline-offse
 .seg button.on{background:var(--violet-deep);color:#fff}
 .ai{font-size:16px;font-weight:700;padding:6px 12px;border-radius:20px;background:#e9e4fb;color:var(--violet-deep);align-self:flex-start}
 .ai.off{background:#ffe9c9;color:#7a4a00}
+.gk{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gk input{font:500 16px var(--body);padding:6px 10px;width:230px;border:2px solid #6c5fb0;border-radius:5px;background:#fff;color:var(--ink)}
 .setup .go{display:flex;gap:12px;margin-top:auto;flex-wrap:wrap}
 .note{font-size:15px;line-height:1.5;color:#3a3160}
 
@@ -277,12 +278,46 @@ let sampleFn=null;
 const LOCAL_AI="http://127.0.0.1:8765";let aiWhy="";
 async function localFn(prompt){const r=await fetch(LOCAL_AI+"/judge",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({prompt})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||"실패");return j;}
-async function connectAI(){
-  try{if(window.claude&&window.claude.use)sampleFn=await window.claude.use("sample");}catch(e){sampleFn=null;}
-  if(!sampleFn||sampleFn===localFn){
-    try{const r=await fetch(LOCAL_AI+"/ping",{cache:"no-store"});const j=await r.json();sampleFn=j.ok?localFn:null;aiWhy=j.ok?"":"도우미가 Claude 를 부르지 못함";}
-    catch(e){sampleFn=null;aiWhy="";}
+/* Claude 가 없으면 무료 제미나이 API 키로도 판정한다. 키는 이 브라우저에만 저장(게임 상태와 따로) */
+const GKEY="hiddenword.gemini",GAPI="https://generativelanguage.googleapis.com/v1beta/";
+const GPREF=["gemini-flash-latest","gemini-3.8-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-flash-lite-latest","gemini-2.5-flash-lite"];
+let gModel="",aiName="";
+const gKey=()=>{try{return localStorage.getItem(GKEY)||"";}catch(e){return "";}};
+async function gCall(model,prompt,tries=3){
+  for(let t=0;;t++){
+    const r=await fetch(GAPI+"models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":gKey()},
+      body:JSON.stringify({contents:[{role:"user",parts:[{text:"너는 단어 유사도 판정기다. 요청받은 JSON 한 줄만 출력한다.\n\n"+prompt}]}],generationConfig:{temperature:0,responseMimeType:"application/json"}})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){const parts=(((j.candidates||[])[0]||{}).content||{}).parts||[];return{text:parts.filter(x=>!x.thought).map(x=>x.text||"").join("")};}
+    const msg=(j.error&&j.error.message)||("HTTP "+r.status);
+    if((r.status===429||r.status===503)&&t<tries-1){
+      const d=JSON.stringify(j).match(/"retryDelay":"(\d+)/);await sleep(Math.min(20,d?+d[1]+1:4*(t+1))*1000);continue;}
+    const e=new Error(msg);e.status=r.status;throw e;}
+}
+const geminiFn=(prompt)=>gCall(gModel,prompt);
+async function gConnect(){
+  const key=gKey();if(!key)return false;
+  let names=[];
+  try{const r=await fetch(GAPI+"models?pageSize=200",{headers:{"x-goog-api-key":key}});const j=await r.json();
+    if(!r.ok){aiWhy="제미나이 키가 맞지 않음";return false;}
+    names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/",""));}
+  catch(e){aiWhy="제미나이에 접속하지 못함";return false;}
+  const extra=names.filter(n=>/flash/.test(n)&&!/tts|live|image|audio|banana|omni|robot|computer|transcribe|embed/.test(n)).sort().reverse();
+  const order=[...new Set([localStorage.getItem(GKEY+".model")||"",...GPREF.filter(m=>names.includes(m)),...extra])].filter(Boolean);
+  for(const m of order){
+    try{await gCall(m,'{"ok":true} 를 그대로 출력한다.',1);gModel=m;localStorage.setItem(GKEY+".model",m);aiWhy="";return true;}
+    catch(e){if(e.status===400&&/API key/i.test(e.message)){aiWhy="제미나이 키가 맞지 않음";return false;}}
   }
+  aiWhy="무료로 쓸 수 있는 제미나이 모델을 찾지 못함(잠시 뒤 다시)";return false;
+}
+async function connectAI(){
+  sampleFn=null;aiName="";
+  try{if(window.claude&&window.claude.use){sampleFn=await window.claude.use("sample");aiName="Claude";}}catch(e){sampleFn=null;}
+  if(!sampleFn){
+    try{const r=await fetch(LOCAL_AI+"/ping",{cache:"no-store"});const j=await r.json();if(j.ok){sampleFn=localFn;aiName="이 노트북의 Claude";}aiWhy=j.ok?"":"도우미가 Claude 를 부르지 못함";}
+    catch(e){aiWhy="";}
+  }
+  if(!sampleFn&&gKey()){if(S.phase==="setup")render();if(await gConnect()){sampleFn=geminiFn;aiName="Gemini · "+gModel;}}
   if(S.phase==="setup")render();}
 connectAI();
 
@@ -398,7 +433,8 @@ function rSetup(){
     <div class="row"><span>힌트 제한 시간</span>${seg("hintMin",[3,5,10,15],"분")}</div>
     <div class="row"><span>힌트 최대 개수</span>${seg("maxHints",[5,10],"개")}</div>
     <div class="row"><span>정답 적는 시간</span>${seg("ansSec",[20,30,60],"초")}</div>
-    <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨":"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+aiWhy+")":"")}</span>${sampleFn?"":`<button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">인공 지능 판정으로 하기 (Claude 로그인 필요) ↗</a>`}
+    <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨 · "+esc(aiName):"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+esc(aiWhy)+")":"")}</span>${sampleFn?(sampleFn===geminiFn?`<button type="button" class="ai" id="gOff" style="cursor:pointer">제미나이 키 지우기</button>`:""):`<div class="gk"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="무료 제미나이 API 키" aria-label="제미나이 API 키"><button type="button" class="ai" id="gOn" style="cursor:pointer">제미나이로 연결</button><a class="ai" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener" style="text-decoration:none">무료 키 받기 ↗</a></div>
+    <div class="gk"><button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">Claude 로 하기 (로그인 필요) ↗</a></div>`}
     <div class="go">${resume?`<button class="btn gold" id="resume" type="button">하던 게임 이어 하기</button>`:""}
       <button class="btn" id="rules" type="button">규칙 설명 듣기</button><button class="btn ${resume?"ghost":"gold"}" id="start" type="button">바로 시작</button></div>
    </div></div>`;
@@ -408,6 +444,10 @@ function rSetup(){
   $$(".seg[data-k]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;names();c[sg.dataset.k]=+b.dataset.v;rSetup();});
   const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;go(ph);};
   if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();connectAI();};
+  if($("#gOn")){const go2=()=>{const k=$("#gKey").value.trim();if(!/^[\w-]{20,}$/.test(k))return toast("제미나이 API 키를 붙여 넣어 주세요");names();
+      localStorage.setItem(GKEY,k);localStorage.removeItem(GKEY+".model");aiWhy="제미나이 연결 중…";connectAI();};
+    $("#gOn").onclick=go2;$("#gKey").onkeydown=e=>{if(e.key==="Enter")go2();};}
+  if($("#gOff"))$("#gOff").onclick=()=>{names();localStorage.removeItem(GKEY);localStorage.removeItem(GKEY+".model");sampleFn=null;gModel="";connectAI();};
   $("#rules").onclick=()=>begin("rules");
   $("#start").onclick=()=>{begin("dealer");};
   if(resume)$("#resume").onclick=()=>{names();if(saved.teams.length!==S.teams.length)return toast("모둠 수를 바꾸면 이어 할 수 없습니다 · 새로 시작해 주세요");
@@ -574,7 +614,7 @@ async function aiCandidates(hidden,used,n){
   ws=[...new Set(ws)].filter(w=>/^[가-힣]{1,10}$/.test(w)&&!w.includes(hidden)&&!hidden.includes(w)&&!used.includes(w)).slice(0,n);
   const out=[];let i=0;
   const worker=async()=>{while(i<ws.length){const w=ws[i++];try{const x=await judge(hidden,w);if(x.valid!==false)out.push({w,...x});}catch(e){}}};
-  await Promise.all(Array.from({length:Math.min(5,ws.length)},worker));
+  await Promise.all(Array.from({length:Math.min(sampleFn===geminiFn?2:5,ws.length)},worker));
   return out.sort((a,b)=>b.score-a.score);
 }
 async function aiHint(why){

@@ -469,7 +469,8 @@ function rSetup(){
   $$(".seg[data-k]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;names();c[sg.dataset.k]=+b.dataset.v;rSetup();});
   const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;go(ph);};
   if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();connectAI();};
-  if($("#gOn")){const go2=()=>{const k=$("#gKey").value.trim();if(!/^[\w-]{20,}$/.test(k))return toast("제미나이 API 키를 붙여 넣어 주세요");names();
+  if($("#gOn")){const go2=()=>{/* 키 모양은 바뀔 수 있다(예: 점이 든 새 형식 AQ.…). 공백·보이지 않는 글자·따옴표만 걷어 내고, 맞는지는 구글 서버가 판정한다 */
+    const k=$("#gKey").value.replace(/[\s\u200b-\u200d\ufeff"'`“”‘’]/g,"");if(!/^[\x21-\x7e]{20,}$/.test(k))return toast(k?"키 모양이 이상합니다 · AI Studio 에서 키 전체를 다시 복사해 주세요":"제미나이 API 키를 붙여 넣어 주세요");names();
       localStorage.setItem(GKEY,k);localStorage.removeItem(GKEY+".model");aiWhy="제미나이 연결 중…";connectAI();};
     $("#gOn").onclick=go2;$("#gKey").onkeydown=e=>{if(e.key==="Enter")go2();};}
   if($("#gOff"))$("#gOff").onclick=()=>{names();localStorage.removeItem(GKEY);localStorage.removeItem(GKEY+".model");sampleFn=null;gModel="";connectAI();};

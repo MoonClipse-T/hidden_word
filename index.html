@@ -243,8 +243,14 @@ const BANK=("바다 하늘 구름 바람 나무 꽃 강 산 별 달 태양 눈 �
 const HOMO="배 눈 다리 말 밤 차 사과 의사 용기 대기 감 김 병 벌 절 풀 손 바람 굴 상".split(" ");
 const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;};
 /* 봉투는 게임 처음에 모둠마다 한 번 정한다: 색 하나 · 중의어 1개 + 단어 4개. 게임 끝까지 그대로이고, 고른 단어는 다시 못 고른다 */
-function deal(){const n=S.teams.length,cols=shuf(ENVC.map((_,i)=>i)),hs=shuf(HOMO),pool=shuf(BANK.filter(w=>!HOMO.includes(w)));
-  S.envs=S.teams.map((_,i)=>({c:cols[i],w:shuf([hs[i],...pool.slice(i*4,i*4+4)])}));S.used=[];}
+/* 봉투는 새 게임을 시작할 때마다 새로 뽑는다. 지난 두 게임의 봉투에 들었던 단어는 되도록 빼서 매번 다른 단어가 나오게 한다(사용자 12-11) */
+const RKEY="hiddenword.recent";
+function deal(){const n=S.teams.length,cols=shuf(ENVC.map((_,i)=>i));
+  let rec=[];try{rec=JSON.parse(localStorage.getItem(RKEY)||"[]");}catch(e){}
+  const fresh=(arr,need)=>{const f=arr.filter(w=>!rec.includes(w));return shuf(f.length>=need?f:arr);};
+  const hs=fresh(HOMO,n),pool=fresh(BANK.filter(w=>!HOMO.includes(w)),n*4);
+  S.envs=S.teams.map((_,i)=>({c:cols[i],w:shuf([hs[i],...pool.slice(i*4,i*4+4)])}));S.used=[];
+  const now=S.envs.flatMap(e=>e.w);try{localStorage.setItem(RKEY,JSON.stringify([...now,...rec.filter(w=>!now.includes(w))].slice(0,now.length*2)));}catch(e){}}
 
 /* ---------- 상태 ---------- */
 const DEF={phase:"setup",teams:["1모둠","2모둠","3모둠","4모둠","5모둠","6모둠"].map(n=>({name:n,score:0})),
@@ -608,7 +614,7 @@ async function submitHint(){
   if(!res){res=await manual(o,w);if(!res){o.remove();R.busy=false;return rPlay();}}
   if(res.valid===false){o.remove();R.busy=false;rPlay();sfx.bad();toast("힌트로 쓸 수 없습니다 · "+res.reason);say("notnoun");return;}
   const hi=res.score>=c.th;
-  o.querySelector(".in").innerHTML=`<div class="pc"><div></div></div>`+(res.sub&&res.sub.every(x=>x!=null)?`<div class="fac done">${FAC.map((f,i)=>`<div>${f}<b>${res.sub[i].toFixed(1)}</b></div>`).join("")}</div>`:"");
+  o.querySelector(".in").innerHTML=`<div class="pc"><div></div></div>`;/* 세 요소 점수는 보이지 않고 최종 유사도만(사용자 12-11) */
   $(".pc>div",o).textContent=`${w} (${res.score.toFixed(1)}%)`;
   hi?sfx.hi():sfx.lo();
   await sleep(hi?3200:2600);o.remove();
@@ -651,7 +657,7 @@ async function aiHint(why){
   }catch(e){best=null;}
   if(!best){o.remove();R.busy=false;save();rPlay();toast("인공 지능이 단어를 고르지 못했습니다");return;}
   const hi=best.score>=c.th;
-  o.querySelector(".in").innerHTML=`<div class="ovt">인공 지능 제시 단어</div><div class="pc"><div></div></div><div class="fac done">${FAC.map((f,i)=>`<div>${f}<b>${best.sub[i].toFixed(1)}</b></div>`).join("")}</div>`;
+  o.querySelector(".in").innerHTML=`<div class="ovt">인공 지능 제시 단어</div><div class="pc"><div></div></div>`;
   $(".pc>div",o).textContent=`${best.w} (${best.score.toFixed(1)}%)`;
   hi?sfx.hi():sfx.lo();
   await sleep(3600);o.remove();

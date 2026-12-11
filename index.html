@@ -83,6 +83,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd84a;outline-offse
 .seg button.on{background:var(--violet-deep);color:#fff}
 .ai{font-size:16px;font-weight:700;padding:6px 12px;border-radius:20px;background:#e9e4fb;color:var(--violet-deep);align-self:flex-start}
 .ai.off{background:#ffe9c9;color:#7a4a00}
+.ai.busy{background:#dff1ff;color:#0b4f7c}.ai.busy::after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ai.busy::after{animation:none}}
 .gk{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gk input{font:500 16px var(--body);padding:6px 10px;width:230px;border:2px solid #6c5fb0;border-radius:5px;background:#fff;color:var(--ink)}
 .setup .go{display:flex;gap:12px;margin-top:auto;flex-wrap:wrap}
 .note{font-size:15px;line-height:1.5;color:#3a3160}
@@ -282,7 +285,7 @@ $("#mute").onclick=()=>{S.cfg.voice=!S.cfg.voice;if(!S.cfg.voice)hush();$("#mute
 /* ---------- 인공 지능 (Claude) ---------- */
 let sampleFn=null;
 /* 아티팩트 밖(깃허브 페이지)에서는 이 노트북에서 켜 둔 판정 도우미(judge-server.mjs)를 쓴다 */
-const LOCAL_AI="http://127.0.0.1:8765";let aiWhy="";
+const LOCAL_AI="http://127.0.0.1:8765";let aiWhy="",aiBusy="";
 async function localFn(prompt){const r=await fetch(LOCAL_AI+"/judge",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({prompt})});
   const j=await r.json();if(!r.ok)throw new Error(j.error||"실패");return j;}
 /* Claude 가 없으면 무료 제미나이 API 키로도 판정한다. 키는 이 브라우저에만 저장(게임 상태와 따로) */
@@ -318,14 +321,14 @@ async function gConnect(){
   aiWhy="무료로 쓸 수 있는 제미나이 모델을 찾지 못함(잠시 뒤 다시)";return false;
 }
 async function connectAI(){
-  sampleFn=null;aiName="";
+  sampleFn=null;aiName="";aiBusy="인공 지능 연결을 확인하는 중";if(S.phase==="setup")render();
   try{if(window.claude&&window.claude.use){sampleFn=await window.claude.use("sample");aiName="Claude";}}catch(e){sampleFn=null;}
   if(!sampleFn){
     try{const r=await fetch(LOCAL_AI+"/ping",{cache:"no-store"});const j=await r.json();if(j.ok){sampleFn=localFn;aiName="이 노트북의 Claude";}aiWhy=j.ok?"":"도우미가 Claude 를 부르지 못함";}
     catch(e){aiWhy="";}
   }
-  if(!sampleFn&&gKey()){if(S.phase==="setup")render();if(await gConnect()){sampleFn=geminiFn;aiName="Gemini · "+gModel;}}
-  if(S.phase==="setup")render();}
+  if(!sampleFn&&gKey()){aiBusy="제미나이에 연결하는 중 · 몇 초 걸립니다";if(S.phase==="setup")render();if(await gConnect()){sampleFn=geminiFn;aiName="Gemini · "+gModel;}}
+  aiBusy="";if(S.phase==="setup")render();}
 connectAI();
 
 /* ---------- 관리자 창: Ctrl+Shift+A (화면에는 단추가 없다) ---------- */
@@ -458,8 +461,8 @@ function rSetup(){
     <div class="row"><span>힌트 제한 시간</span>${seg("hintMin",[3,5,10,15],"분")}</div>
     <div class="row"><span>힌트 최대 개수</span>${seg("maxHints",[5,10],"개")}</div>
     <div class="row"><span>정답 적는 시간</span>${seg("ansSec",[20,30,60],"초")}</div>
-    <span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨 · "+esc(aiName):"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+esc(aiWhy)+")":"")}</span>${sampleFn?(sampleFn===geminiFn?`<button type="button" class="ai" id="gOff" style="cursor:pointer">제미나이 키 지우기</button>`:""):`<div class="gk"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="무료 제미나이 API 키" aria-label="제미나이 API 키"><button type="button" class="ai" id="gOn" style="cursor:pointer">제미나이로 연결</button><a class="ai" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener" style="text-decoration:none">무료 키 받기 ↗</a></div>
-    <div class="gk"><button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">Claude 로 하기 (로그인 필요) ↗</a></div>`}
+    ${aiBusy?`<span class="ai busy" role="status">${esc(aiBusy)}</span>`:`<span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨 · "+esc(aiName):"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+esc(aiWhy)+")":"")}</span>${sampleFn?(sampleFn===geminiFn?`<button type="button" class="ai" id="gOff" style="cursor:pointer">제미나이 키 지우기</button>`:""):`<div class="gk"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="무료 제미나이 API 키" aria-label="제미나이 API 키"><button type="button" class="ai" id="gOn" style="cursor:pointer">제미나이로 연결</button><a class="ai" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener" style="text-decoration:none">무료 키 받기 ↗</a></div>
+    <div class="gk"><button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">Claude 로 하기 (로그인 필요) ↗</a></div>`}`}
     <div class="go">${resume?`<button class="btn gold" id="resume" type="button">하던 게임 이어 하기</button>`:""}
       <button class="btn" id="rules" type="button">규칙 설명 듣기</button><button class="btn ${resume?"ghost":"gold"}" id="start" type="button">바로 시작</button></div>
    </div></div>`;

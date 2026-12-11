@@ -503,6 +503,7 @@ const RULES=[
  {v:"r6",t:"문맥적 공생\n비슷한 맥락 안에서 얼마나 자주 함께 등장하는지 분석합니다",h:()=>NET("ctx")},
  {v:"r7",t:"관계적 구조\n세 요소를 종합하여 단어 간의 유사도를 수치화합니다",h:()=>NET("rel")},
  {v:"r8",t:"힌트 단어는 차수마다 최대 10개까지 제시할 수 있습니다\n유사도가 90% 이상이면 힌트 제시는 그 즉시 종료됩니다",h:()=>MINI([`<span class="chip hi a d6">해양 <b>96.2%</b></span>`,`<span class="chip a d2">모래 <b>84.5%</b></span><span class="chip a d3">소금 <b>58.0%</b></span>`])},
+ {v:"r12",t:"제한 시간이 끝나거나 힌트를 10개 다 써도 90%를 넘지 못하면\n인공 지능이 히든 워드와 가장 가까운 단어를 대신 제시합니다",h:()=>MINI(["",`<span class="chip a d2">모래 <b>84.5%</b></span><span class="chip a d3">소금 <b>58.0%</b></span><span class="chip a d6"><i class="aih">AI</i>파도 <b>89.7%</b></span>`])},
  {v:"r9",t:"나머지 모둠은 출제자의 히든 워드를 적어 제시합니다\n정답 모둠은 1점 · 아무도 못 맞히면 출제자가 점수를 얻습니다",h:()=>`<table class="scoretable a"><tr><td>히든 워드를 맞힌 모둠</td><td>+1점</td></tr><tr><td>1차 힌트에서 아무도 못 맞힘 → 출제 모둠</td><td>+1점</td></tr><tr><td>2차 힌트에서도 아무도 못 맞힘 → 출제 모둠</td><td>+2점</td></tr><tr><td>3차 힌트에서도 아무도 못 맞힘 → 출제 모둠</td><td>+3점</td></tr></table>`},
  {v:"r11",t:"한 바퀴를 돈 뒤에는 역순으로 한 번 더 진행합니다\n이때 모든 배점은 2배가 됩니다",h:()=>`<table class="scoretable a"><tr><td>첫째 바퀴 · 1번 → ${S.teams.length}번 모둠</td><td>배점 그대로</td></tr><tr><td>둘째 바퀴 · ${S.teams.length}번 → 1번 모둠 (역순)</td><td>모든 배점 2배</td></tr><tr><td>전체</td><td>${S.teams.length*2}라운드</td></tr></table>`},
  {v:"r10",t:"그럼, 게임을 시작하겠습니다",h:()=>`<div class="hex big a"><span>히든<br>워드</span></div>`}];

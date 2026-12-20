@@ -278,7 +278,7 @@ function deal(){const n=S.teams.length,cols=shuf(ENVC.map((_,i)=>i));
 
 /* ---------- 상태 ---------- */
 const DEF={phase:"setup",teams:["1모둠","2모둠","3모둠","4모둠","5모둠","6모둠"].map(n=>({name:n,score:0})),
-  cfg:{hintMin:5,maxHints:10,ansSec:30,th:90,acc:1,voice:true,net:0,room:""},turn:0,used:[],round:null,ri:0,gid:""};
+  cfg:{hintMin:5,maxHints:10,ansSec:30,th:95,acc:1,voice:true,net:0,room:""},turn:0,used:[],round:null,ri:0,gid:""};
 /* Claude 아티팩트 안에서는 바깥 서버로 나가는 연결이 막혀 있어 모둠 디벗 제출을 쓸 수 없다 */
 const NETOK=!(window.claude&&window.claude.use);
 try{const r=NETOK&&localStorage.getItem("hiddenword.room");if(r){DEF.cfg.net=1;DEF.cfg.room=r;}}catch(e){}

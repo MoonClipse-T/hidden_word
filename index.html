@@ -317,7 +317,7 @@ function toast(m){$$(".toast").forEach(e=>e.remove());const t=document.createEle
 
 /* ---------- 음성 · 효과음 ---------- */
 const V={};let vTok=0,vCur=null;
-const V95={r8:"r8_95",over95:"over95_95",r12:""};
+const V95={r8:"r8_95",over95:"over95_95",r12:"r12_95"};
 function say(...ids){const tok=++vTok;if(vCur){vCur.pause();}
   if(S.cfg.th===95)ids=ids.map(id=>id in V95?V95[id]:id).filter(Boolean);
   if(!ids.length)return Promise.resolve(false);

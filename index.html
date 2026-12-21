@@ -278,13 +278,13 @@ function deal(){const n=S.teams.length,cols=shuf(ENVC.map((_,i)=>i));
 
 /* ---------- 상태 ---------- */
 const DEF={phase:"setup",teams:["1모둠","2모둠","3모둠","4모둠","5모둠","6모둠"].map(n=>({name:n,score:0})),
-  cfg:{hintMin:5,maxHints:10,ansSec:30,th:95,acc:1,voice:true,net:0,room:""},turn:0,used:[],round:null,ri:0,gid:""};
+  cfg:{hintMin:5,maxHints:10,ansSec:30,th:95,acc:1,voice:true,net:0,room:"",dkey:""},turn:0,used:[],round:null,ri:0,gid:""};
 /* Claude 아티팩트 안에서는 바깥 서버로 나가는 연결이 막혀 있어 모둠 디벗 제출을 쓸 수 없다 */
 const NETOK=!(window.claude&&window.claude.use);
-try{const r=NETOK&&localStorage.getItem("hiddenword.room");if(r){DEF.cfg.net=1;DEF.cfg.room=r;}}catch(e){}
+try{const r=NETOK&&localStorage.getItem("hiddenword.room");if(r){DEF.cfg.net=1;DEF.cfg.room=r;DEF.cfg.dkey=localStorage.getItem("hiddenword.dkey")||"";}}catch(e){}
 let S=JSON.parse(JSON.stringify(DEF)), saved=null;
 try{saved=JSON.parse(localStorage.getItem("hiddenword.v2")||"null");}catch(e){}
-function save(){try{localStorage.setItem("hiddenword.v2",JSON.stringify(S));}catch(e){}pub();}
+function save(){try{localStorage.setItem("hiddenword.v2",JSON.stringify(S));}catch(e){}pub();pubD();}
 
 /* ---------- 모둠 디벗 연결 ----------
    모둠마다 디벗 한 대로 정답을 내면 교실 화면에 뜬다. 별 파티 · 우주의 숲과 같은 무료 Firebase 를 쓴다(경로 rooms/hidden_<방 번호>).
@@ -305,8 +305,25 @@ function pub(){if(!S.cfg.net||!S.cfg.room)return;
     mode:play?R.mode:"",st:R?R.stage:0,k:akey(),sec:S.cfg.ansSec,hints:play?R.hints.map(h=>({w:h.w,s:h.s,st:h.st,ai:h.ai?1:0})):[],
     ans:play&&R.ans?R.ans:[],word:play&&(R.mode==="mark"||R.mode==="done")?R.word:""};
   const j=JSON.stringify(o);if(j===pubLast)return;pubLast=j;fbPut(S.cfg.room,"pub",o).catch(()=>{pubLast="";});}
-function netOn(){const c=S.cfg;if(!c.room)c.room=String(1000+Math.random()*9000|0);try{localStorage.setItem("hiddenword.room",c.room);}catch(e){}
+/* 선생님 휴대폰 딜러 화면: 출제 모둠이 휴대폰에서 봉투를 열어 히든 워드를 고른다(교실 화면에 단어가 비치지 않는다).
+   d_<열쇠> = 교실 화면이 휴대폰에만 보내는 봉투 · 히든 워드, p_<열쇠> = 휴대폰이 고른 단어. 열쇠는 딜러 QR 주소에만 들어 있다 */
+let dLast="";
+function pubD(){const c=S.cfg;if(!c.net||!c.room||!c.dkey)return;
+  const R=S.round,on=(S.phase==="dealer"||S.phase==="play")&&R&&S.envs&&S.turn<total(),E=on&&S.envs[setterI()];
+  const o=on?{k:S.gid+"-"+S.turn,ph:S.phase,turn:S.turn,x:mult(),who:S.teams[setterI()].name,env:ENVN[E.c],col:ENVC[E.c],
+    words:E.w.map(w=>({w,u:S.used.includes(w)&&w!==R.word?1:0})),word:R.word||"",th:c.th,hints:S.phase==="play"?R.hints.map(h=>({w:h.w,s:h.s})):[]}:{ph:S.phase};
+  const j=JSON.stringify(o);if(j===dLast)return;dLast=j;fbPut(c.room,"d_"+c.dkey,o).catch(()=>{dLast="";});}
+function phonePick(v){const R=S.round;
+  if(!v||S.phase!=="dealer"||!R||v.k!==S.gid+"-"+S.turn||!v.id||R.pid===v.id)return;R.pid=v.id;
+  const w=norm(v.w);
+  if(!w){if(R.word){S.used=S.used.filter(x=>x!==R.word);R.word=null;R.step=0;}save();render();return;}
+  if(R.word||!/^[가-힣]{1,8}$/.test(w)||S.used.includes(w)){save();return;}
+  R.word=w;S.used.push(w);R.step=9;hush();save();render();}
+const dealerURL=()=>location.origin+location.pathname+"?room="+S.cfg.room+"&dealer="+S.cfg.dkey;
+function netOn(){const c=S.cfg;if(!c.room)c.room=String(1000+Math.random()*9000|0);if(!c.dkey)c.dkey=Math.random().toString(36).slice(2,10);
+  try{localStorage.setItem("hiddenword.room",c.room);localStorage.setItem("hiddenword.dkey",c.dkey);}catch(e){}
   if(watching)return;watching=true;
+  fbWatch(c.room,"p_"+c.dkey,phonePick);
   fbWatch(c.room,"ans",v=>{ANS=v||{};const R=S.round;if(S.phase!=="play"||!R||R.mode!=="write")return;
     const si=setterI(),k=akey();if(S.teams.every((_,i)=>i===si||(ANS[i]&&ANS[i].k===k)))R.aleft=Math.min(R.aleft,1);
     $$(".sc").forEach((e,i)=>{const a=$(".ans",e);if(a&&ANS[i]&&ANS[i].k===k){a.className="ans in";a.textContent="제출 완료";}});});}
@@ -510,7 +527,8 @@ function rSetup(){
     <div class="teams">${S.teams.map((t,i)=>`<label for="t${i}">${i+1}<input id="t${i}" maxlength="8" value="${esc(t.name)}"></label>`).join("")}</div>
     ${NETOK?"":`<p class="note">모둠 디벗으로 정답을 받으려면 <a href="https://moonclipse-t.github.io/hidden_word/" target="_blank" rel="noopener">깃허브 주소 ↗</a>에서 열어 주세요. 이 화면에서는 화이트보드로 진행합니다.</p>`}
     <div class="row" ${NETOK?"":"hidden"}><span>정답 내는 방법</span><span class="seg" id="netseg"><button type="button" class="${c.net?"":"on"}" data-v="0">화이트보드</button><button type="button" class="${c.net?"on":""}" data-v="1">모둠 디벗</button></span></div>
-    ${c.net?`<div class="join"><img alt="" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(joinURL())}"><div><span class="note">방 번호</span><br><b>${c.room}</b><small>${esc(joinURL())}</small><span class="note">모둠마다 디벗 한 대로 QR 을 찍거나 주소를 열고, 자기 모둠을 고릅니다.</span></div></div>`
+    ${c.net?`<div class="join"><img alt="" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(joinURL())}"><div><span class="note">방 번호</span><br><b>${c.room}</b><small>${esc(joinURL())}</small><span class="note">모둠마다 디벗 한 대로 QR 을 찍거나 주소를 열고, 자기 모둠을 고릅니다.</span></div></div>
+    <details class="note"><summary><b>선생님 휴대폰 딜러 화면</b> · 히든 워드를 교실 화면에 비추지 않고 고를 때</summary><div class="join" style="margin-top:8px"><img alt="" style="width:96px;height:96px" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(dealerURL())}"><span class="note">선생님 휴대폰으로 찍어 두고, 딜러룸에서 출제 모둠에게 건넵니다. 봉투 열기 · 단어 고르기가 휴대폰에서 됩니다.<br>이 QR 은 학생에게 보이지 않게 해 주세요(히든 워드가 보입니다).</span></div></details>`
       :`<p class="note">출제 순서는 1번 모둠부터입니다. 모둠마다 작은 화이트보드나 종이를 준비해 주세요.</p>`}
    </div>
    <div class="panel"><h2>진행 방식</h2>
@@ -587,7 +605,7 @@ function rDealer(){
   const R=S.round,who=S.teams[setterI()].name;
   const head=`<div class="rbadge"><div class="dia">${TOKEN}</div><div class="txt">Round ${S.turn+1}${mult()>1?" · 2배":""}</div><span class="who">출제 ${esc(who)}</span></div>`+TITLE;
   if(R.step===0){view.innerHTML=head+`<div class="dealer"><p>${S.turn===nT()?"지금부터 역순으로 진행하며, 모든 배점은 2배가 됩니다.<br>":""}${esc(who)}, 딜러룸으로 와 주십시오.<br>나머지 모둠은 눈을 감거나 뒤로 돌아앉습니다.</p>
-     <p style="font-size:20px;font-weight:500">선생님: 교실 화면에 단어가 비치지 않게 프로젝터를 잠시 가리거나 화면 정지(Freeze)를 눌러 주세요.</p>
+     <p style="font-size:20px;font-weight:500">${S.cfg.net&&S.cfg.dkey?"선생님: 휴대폰 딜러 화면을 출제 모둠에게 건네면 교실 화면을 가리지 않아도 됩니다.<br>교실 화면에서 고를 때는 프로젝터를 잠시 가리거나 화면 정지(Freeze)를 눌러 주세요.":"선생님: 교실 화면에 단어가 비치지 않게 프로젝터를 잠시 가리거나 화면 정지(Freeze)를 눌러 주세요."}</p>
      <div style="display:flex;flex-direction:column;align-items:center;gap:8px">${envHTML(E.c)}<span style="font:700 20px var(--body);color:#fff">${esc(who)}의 봉투 · ${ENVN[E.c]}</span></div>
      <div style="display:flex;gap:12px"><button class="btn gold" id="d1" type="button">봉투 열기</button><button class="btn ghost" id="d2" type="button">단어를 직접 입력</button></div></div>`;
     S.turn===nT()?say("double","pick"):say("pick");
@@ -813,7 +831,37 @@ function student(){
     else draft="";
   }
 }
-if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();}
+/* ---------- 7. 선생님 휴대폰 딜러 화면 (주소에 ?room=번호&dealer=열쇠) ---------- */
+function dealerPhone(){
+  document.body.classList.add("stu");const el=document.createElement("div");el.id="stu";document.body.appendChild(el);
+  const q=new URLSearchParams(location.search),room=q.get("room")||"",key=q.get("dealer")||"",H=`<h1>히든 워드 · 딜러</h1>`;
+  let D=null,last="",sel="",selK="",busy=false;
+  const box=m=>{el.innerHTML=H+`<div class="box"><div class="big2">${m}</div></div>`;};
+  if(!/^\d{4}$/.test(room)||!key)return box("주소가 올바르지 않습니다<br>교실 화면의 딜러 QR 을 다시 찍어 주세요");
+  box("교실 화면에 연결하는 중");
+  const send=w=>{if(busy)return;busy=true;fbPut(room,"p_"+key,{k:D.k,w,id:Math.random().toString(36).slice(2,8)}).catch(()=>alert("전송하지 못했습니다 · 다시 눌러 주세요")).then(()=>{busy=false;});};
+  fbWatch(room,"d_"+key,v=>{const j=JSON.stringify(v);if(j===last)return;last=j;D=v;draw();});
+  function draw(){
+    if(!D||!D.k)return box("교실 화면에서 게임을 시작하면<br>여기에 봉투가 나옵니다");
+    if(selK!==D.k){selK=D.k;sel="";}
+    const top=`<div class="top"><span>Round ${D.turn+1}${D.x>1?" · 2배":""}</span><span>출제 ${esc(D.who)}</span></div>`;
+    if(D.word){const hs=[...(D.hints||[])].sort((a,b)=>b.s-a.s);
+      el.innerHTML=H+top+`<div class="box"><div class="note" style="text-align:center">이번 라운드의 히든 워드</div><div class="big2" style="font-size:54px">${esc(D.word)}</div>
+        ${D.ph==="dealer"?`<p class="note" style="text-align:center;font-size:16px">교실 화면에서 [힌트 제시 시작]을 눌러 주세요</p><button class="btn ghost" id="redo" type="button">다시 고르기</button>`:""}</div>
+        ${hs.length?`<div class="box"><div class="hl"><h3>지금까지 낸 힌트 · ${D.th}% 이상이면 힌트 끝</h3>${hs.map(h=>`<span class="chip ${h.s>=D.th?"hi":""}">${esc(h.w)} <b>${(+h.s).toFixed(1)}%</b></span>`).join("")}</div></div>`:""}`;
+      const r=$("#redo");if(r)r.onclick=()=>send("");return;}
+    el.innerHTML=H+top+`<div class="box"><div class="big2"><span style="display:inline-block;width:18px;height:18px;border-radius:3px;background:${esc(D.col)};vertical-align:middle;margin-right:8px"></span>${esc(D.who)}의 봉투 · ${esc(D.env)}</div>
+      <p class="note" style="text-align:center;font-size:16px">히든 워드로 쓸 단어를 고르세요 · 줄 그은 단어는 이미 쓴 단어입니다</p>
+      <div class="tl">${D.words.map(x=>`<button class="btn ${sel===x.w?"gold":""}" type="button" data-w="${esc(x.w)}" ${x.u?'disabled style="text-decoration:line-through"':""}>${esc(x.w)}</button>`).join("")}</div>
+      <input id="dw" maxlength="8" autocomplete="off" placeholder="또는 단어를 직접 입력" aria-label="히든 워드 직접 입력">
+      <button class="btn gold" id="dok" type="button" ${sel?"":"disabled"}>${sel?"「"+esc(sel)+"」(으)로 결정":"단어를 고르면 결정할 수 있습니다"}</button></div>`;
+    const dw=$("#dw"),ok=$("#dok");
+    $$("#stu .tl button:not(:disabled)").forEach(b=>b.onclick=()=>{sel=b.dataset.w;draw();});
+    dw.oninput=()=>{const w=norm(dw.value);sel="";$$("#stu .tl .gold").forEach(b=>b.classList.remove("gold"));const good=/^[가-힣]{1,8}$/.test(w);ok.disabled=!good;ok.textContent=good?"「"+w+"」(으)로 결정":"한글 한 단어만 됩니다";};
+    ok.onclick=()=>{const w=sel||norm(dw.value);if(/^[가-힣]{1,8}$/.test(w))send(w);};
+  }
+}
+if(/[?&]dealer=/.test(location.search))dealerPhone();else if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();}
 </script>
 </body>
 </html>

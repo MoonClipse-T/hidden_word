@@ -372,7 +372,7 @@ async function gCall(model,prompt,tries=3){
     if(r.ok){const parts=(((j.candidates||[])[0]||{}).content||{}).parts||[];return{text:parts.filter(x=>!x.thought).map(x=>x.text||"").join("")};}
     const msg=(j.error&&j.error.message)||("HTTP "+r.status);
     if((r.status===429||r.status===503)&&t<tries-1){
-      const d=JSON.stringify(j).match(/"retryDelay":"(\d+)/);await sleep(Math.min(20,d?+d[1]+1:4*(t+1))*1000);continue;}
+      const d=JSON.stringify(j).match(/"retryDelay":"(\d+)/);await sleep(Math.min(10,d?+d[1]+1:3*(t+1))*1000);continue;}
     const e=new Error(msg);e.status=r.status;throw e;}
 }
 const geminiFn=(prompt)=>gCall(gModel,prompt);
@@ -501,8 +501,10 @@ valid 규칙: 힌트는 한글 명사여야 한다. 사람·상표·작품·지�
   const j=JSON.parse(m);
   if(j.valid===false)return{valid:false,reason:String(j.reason||"한글 명사가 아닙니다").slice(0,60)};
   /* 고른 기준 기호 → 기준표의 점수. 역방향 확인에 걸리면 모든 요소를 REVERSE_CAP 아래로 */
-  const codes=RUBRIC.map(e=>String(j[e.k]||"").trim().toUpperCase());
-  const sub=RUBRIC.map((e,i)=>{const it=e.items.find(x=>x[0]===codes[i]);if(!it)throw new Error("기준 기호");return j.reverse===true?Math.min(it[1],REVERSE_CAP):it[1];});
+  /* AI가 기호를 "C3 (대표 장면)"·"c-3"처럼 적어도 읽는다. 못 읽은 요소는 그 요소의 가장 낮은 기준으로 보고, 셋 다 못 읽을 때만 실패 */
+  const codes=RUBRIC.map(e=>{const raw=String(j[e.k]||"").toUpperCase().replace(/[^A-Z0-9]/g,"");const it=e.items.find(x=>raw.startsWith(x[0]))||e.items.find(x=>raw.includes(x[0]));return it?it[0]:"";});
+  if(codes.every(c=>!c))throw new Error("형식");
+  const sub=RUBRIC.map((e,i)=>{const it=e.items.find(x=>x[0]===codes[i])||e.items[e.items.length-1];if(!codes[i])codes[i]=it[0];return j.reverse===true?Math.min(it[1],REVERSE_CAP):it[1];});
   /* 규칙: 세 요소를 종합하여 유사도를 수치화한다 — 하나라도 높으면 가깝다(사용자 결정 12-07).
      가장 높은 요소가 중심이고, 나머지 두 요소가 남은 거리의 최대 20%를 더 메운다. */
   const top=[...sub].sort((a,b)=>b-a),rest=(top[1]+top[2])/2;
@@ -700,9 +702,10 @@ async function submitHint(){
   say("reveal");sfx.rev();
   const wait=sleep(2800);let res=null;
   if(w===R.word)res={valid:true,score:100,sense:"히든 워드 그대로"};
-  else if(sampleFn){try{res=await Promise.race([judge(R.word,w),sleep(30000).then(()=>{throw new Error("시간 초과");})]);}catch(e){res=null;}}
+  else res=await judgeTry(R.word,w,o);
   await wait;
-  if(!res){res=await manual(o,w);if(!res){o.remove();R.busy=false;return rPlay();}}
+  while(!res||res.retry){res=await manual(o,w,res&&res.why);if(!res){o.remove();R.busy=false;return rPlay();}
+    if(res.retry){o.querySelector(".in").innerHTML=`<div class="chip" style="font-size:44px;padding:12px 40px"></div><div class="ovt">인공 지능이 유사도를 분석하고 있습니다</div>`;$(".chip",o).textContent=w;res=await judgeTry(R.word,w,o);}}
   if(res.valid===false){o.remove();R.busy=false;rPlay();sfx.bad();toast("힌트로 쓸 수 없습니다 · "+res.reason);say("notnoun");return;}
   const hi=res.score>=c.th;
   o.querySelector(".in").innerHTML=`<div class="pc"><div></div></div>`;/* 세 요소 점수는 보이지 않고 최종 유사도만(사용자 12-11) */
@@ -755,10 +758,30 @@ async function aiHint(why){
   R.hints.push({w:best.w,s:best.score,st:R.stage,fresh:true,ai:true,sense:best.sense||""});R.busy=false;R.locked=true;save();rPlay();
   if(hi)say("over95");
 }
-function manual(o,w){return new Promise(res=>{
-  o.querySelector(".in").innerHTML=`<div class="chip" style="font-size:44px;padding:12px 40px"></div><div class="ovt">인공 지능 응답을 받지 못했습니다\n선생님이 유사도를 직접 입력해 주세요 (0 ~ 99.9)</div>
-   <div style="display:flex;gap:12px;align-items:center"><input id="msc" inputmode="decimal" aria-label="유사도 퍼센트"><button class="btn gold" id="mok" type="button">공개</button><button class="btn ghost" id="mno" type="button">힌트 취소</button></div>`;
-  $(".chip",o).textContent=w;const i=$("#msc",o);i.focus();
+/* 판정이 한 번 실패해도 바로 손 입력으로 넘기지 않고 두 번 더 시도한다(시도마다 시간 제한 따로).
+   실패하면 까닭을 남겨 손 입력 화면에 보여 준다 */
+function aiErrWhy(e){const m=String(e&&e.message||e||"");
+  if(e&&e.status===429||/429|quota|rate|RESOURCE_EXHAUSTED|rate_limited/i.test(m))return "요청이 몰려 인공 지능이 잠시 쉬는 중";
+  if(/시간 초과/.test(m))return "인공 지능 응답이 너무 늦음";
+  if(/형식|JSON|기준/.test(m))return "인공 지능 답을 읽지 못함";
+  if(/Failed to fetch|NetworkError|network|Load failed/i.test(m))return "인공 지능 서버에 닿지 못함";
+  if(e&&(e.status===400||e.status===401||e.status===403))return "키나 권한 문제("+e.status+")";
+  return m.slice(0,40)||"알 수 없는 오류";}
+async function judgeTry(hidden,hint,o){if(!sampleFn)return{retry:false,why:"인공 지능이 연결되지 않음"};
+  /* 늦장 답 대비: 12초·24초가 지나도 답이 없으면 같은 판정을 하나씩 더 보내고, 먼저 온 답을 쓴다. 50초가 넘거나 셋 다 실패하면 손 입력 */
+  return new Promise(done=>{let fin=false,fails=0,sent=0,why="",timers=[];
+    const end=v=>{if(fin)return;fin=true;timers.forEach(clearTimeout);done(v);};
+    const shoot=()=>{if(fin||sent>=3)return;sent++;
+      if(sent>1&&o){const t=$(".ovt",o);if(t)t.textContent=`분석이 길어져 한 번 더 요청했습니다 (${sent}/3)`+(why?" · "+why:"");}
+      judge(hidden,hint).then(end,e=>{why=aiErrWhy(e);console.warn("판정 실패",e);fails++;
+        if(e&&(e.status===400||e.status===401||e.status===403))return end({retry:false,why});
+        if(fails>=3)return end({retry:false,why});
+        if(fails>=sent)timers.push(setTimeout(shoot,/쉬는 중/.test(why)?5000:800));});};
+    shoot();timers.push(setTimeout(shoot,12000),setTimeout(shoot,24000),setTimeout(()=>end({retry:false,why:why||"인공 지능 응답이 너무 늦음"}),50000));});}
+function manual(o,w,why){return new Promise(res=>{
+  o.querySelector(".in").innerHTML=`<div class="chip" style="font-size:44px;padding:12px 40px"></div><div class="ovt">인공 지능 응답을 받지 못했습니다${why?" · "+esc(why):""}\n다시 시도하거나, 선생님이 유사도를 직접 입력해 주세요 (0 ~ 99.9)</div>
+   <div style="display:flex;gap:12px;align-items:center"><button class="btn gold" id="mre" type="button"${sampleFn?"":" disabled"}>다시 시도</button><input id="msc" inputmode="decimal" aria-label="유사도 퍼센트"><button class="btn" id="mok" type="button">공개</button><button class="btn ghost" id="mno" type="button">힌트 취소</button></div>`;
+  $(".chip",o).textContent=w;const i=$("#msc",o);$("#mre",o).onclick=()=>res({retry:true});i.focus();
   const ok=()=>{const v=parseFloat(i.value);if(!isFinite(v)||v<0||v>99.9)return toast("0부터 99.9 사이 숫자를 입력해 주세요");res({valid:true,score:Math.round(v*10)/10,sub:null});};
   $("#mok",o).onclick=ok;i.onkeydown=e=>{if(e.key==="Enter")ok();};$("#mno",o).onclick=()=>res(null);});}
 async function reveal(){

@@ -530,7 +530,7 @@ function rSetup(){
     ${NETOK?"":`<p class="note">모둠 디벗으로 정답을 받으려면 <a href="https://moonclipse-t.github.io/hidden_word/" target="_blank" rel="noopener">깃허브 주소 ↗</a>에서 열어 주세요. 이 화면에서는 화이트보드로 진행합니다.</p>`}
     <div class="row" ${NETOK?"":"hidden"}><span>정답 내는 방법</span><span class="seg" id="netseg"><button type="button" class="${c.net?"":"on"}" data-v="0">화이트보드</button><button type="button" class="${c.net?"on":""}" data-v="1">모둠 디벗</button></span></div>
     ${c.net?`<div class="join"><img alt="" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(joinURL())}"><div><span class="note">방 번호</span><br><b>${c.room}</b><small>${esc(joinURL())}</small><span class="note">모둠마다 디벗 한 대로 QR 을 찍거나 주소를 열고, 자기 모둠을 고릅니다.</span></div></div>
-    <details class="note"><summary><b>선생님 휴대폰 딜러 화면</b> · 히든 워드를 교실 화면에 비추지 않고 고를 때</summary><div class="join" style="margin-top:8px"><img alt="" style="width:96px;height:96px" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(dealerURL())}"><span class="note">선생님 휴대폰으로 찍어 두고, 딜러룸에서 출제 모둠에게 건넵니다. 봉투 열기 · 단어 고르기가 휴대폰에서 됩니다.<br>이 QR 은 학생에게 보이지 않게 해 주세요(히든 워드가 보입니다).</span></div></details>`
+    <details class="note"><summary><b>선생님 휴대폰 딜러 화면</b> · 히든 워드를 교실 화면에 비추지 않고 고를 때</summary><div class="join" style="margin-top:8px"><img alt="" style="width:96px;height:96px" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(dealerURL())}"><span class="note">선생님 휴대폰으로 찍어 두고, 딜러룸에서 출제 모둠에게 건넵니다. 봉투 열기 · 단어 고르기가 휴대폰에서 됩니다.<br>이 QR 은 학생에게 보이지 않게 해 주세요(히든 워드가 보입니다).<br>QR 은 이 컴퓨터 · 이 브라우저 전용입니다(방 ${esc(S.cfg.room)}). 교실 컴퓨터가 바뀌면 그 화면에서 다시 찍어 주세요.</span></div></details>`
       :`<p class="note">출제 순서는 1번 모둠부터입니다. 모둠마다 작은 화이트보드나 종이를 준비해 주세요.</p>`}
    </div>
    <div class="panel"><h2>진행 방식</h2>
@@ -862,10 +862,12 @@ function dealerPhone(){
   const box=m=>{el.innerHTML=H+`<div class="box"><div class="big2">${m}</div></div>`;};
   if(!/^\d{4}$/.test(room)||!key)return box("주소가 올바르지 않습니다<br>교실 화면의 딜러 QR 을 다시 찍어 주세요");
   box("교실 화면에 연결하는 중");
+  /* 방 번호·열쇠는 컴퓨터(브라우저)마다 따로라서, 다른 컴퓨터나 예전에 찍은 QR 이면 신호가 오지 않는다. 기다리지만 말고 알려 준다 */
+  setTimeout(()=>{if(!D)box(`교실 화면의 신호가 없습니다 · 방 ${esc(room)}<br><span style="font-size:18px;font-weight:500">지금 수업하는 교실 화면의 [설정 → 선생님 휴대폰 딜러 화면] QR 을 다시 찍어 주세요.<br>컴퓨터나 브라우저가 바뀌면 QR 도 바뀝니다.</span>`);},9000);
   const send=w=>{if(busy)return;busy=true;fbPut(room,"p_"+key,{k:D.k,w,id:Math.random().toString(36).slice(2,8)}).catch(()=>alert("전송하지 못했습니다 · 다시 눌러 주세요")).then(()=>{busy=false;});};
   fbWatch(room,"d_"+key,v=>{const j=JSON.stringify(v);if(j===last)return;last=j;D=v;draw();});
   function draw(){
-    if(!D||!D.k)return box("교실 화면에서 게임을 시작하면<br>여기에 봉투가 나옵니다");
+    if(!D||!D.k)return box(`교실 화면 연결됨 · 방 ${esc(room)}<br><span style="font-size:18px;font-weight:500">교실 화면에서 게임을 시작해 딜러 차례가 되면<br>여기에 봉투가 나옵니다</span>`);
     if(selK!==D.k){selK=D.k;sel="";}
     const top=`<div class="top"><span>Round ${D.turn+1}${D.x>1?" · 2배":""}</span><span>출제 ${esc(D.who)}</span></div>`;
     if(D.word){const hs=[...(D.hints||[])].sort((a,b)=>b.s-a.s);
@@ -884,7 +886,7 @@ function dealerPhone(){
     ok.onclick=()=>{const w=sel||norm(dw.value);if(/^[가-힣]{1,8}$/.test(w))send(w);};
   }
 }
-if(/[?&]dealer=/.test(location.search))dealerPhone();else if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();}
+if(/[?&]dealer=/.test(location.search))dealerPhone();else if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();pubD();}
 </script>
 </body>
 </html>

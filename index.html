@@ -364,18 +364,47 @@ const GKEY="hiddenword.gemini",GAPI="https://generativelanguage.googleapis.com/v
 const GPREF=["gemini-flash-latest","gemini-3.8-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-flash-lite-latest","gemini-2.5-flash-lite"];
 let gModel="",aiName="";
 const gKey=()=>{try{return localStorage.getItem(GKEY)||"";}catch(e){return "";}};
-async function gCall(model,prompt,tries=3){
-  for(let t=0;;t++){
-    const r=await fetch(GAPI+"models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":gKey()},
+async function gCall(model,prompt){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
+  try{
+    const r=await fetch(GAPI+"models/"+model+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":gKey()},
       body:JSON.stringify({contents:[{role:"user",parts:[{text:"너는 단어 유사도 판정기다. 요청받은 JSON 한 줄만 출력한다.\n\n"+prompt}]}],generationConfig:{temperature:0,responseMimeType:"application/json"}})});
-    const j=await r.json().catch(()=>({}));
+    const j=await r.json().catch(e=>{if(ac.signal.aborted)throw e;return{};});
     if(r.ok){const parts=(((j.candidates||[])[0]||{}).content||{}).parts||[];return{text:parts.filter(x=>!x.thought).map(x=>x.text||"").join("")};}
-    const msg=(j.error&&j.error.message)||("HTTP "+r.status);
-    if((r.status===429||r.status===503)&&t<tries-1){
-      const d=JSON.stringify(j).match(/"retryDelay":"(\d+)/);await sleep(Math.min(10,d?+d[1]+1:3*(t+1))*1000);continue;}
-    const e=new Error(msg);e.status=r.status;throw e;}
+    const e=new Error((j.error&&j.error.message)||("HTTP "+r.status)),raw=JSON.stringify(j),d=raw.match(/"retryDelay":"(\d+)/);
+    e.status=r.status;e.day=/PerDay/i.test(raw);e.wait=d?+d[1]+1:0;throw e;
+  }catch(e){if(ac.signal.aborted){const x=new Error("시간 초과");x.slow=true;throw x;}throw e;}
+  finally{clearTimeout(tm);}
 }
-const geminiFn=(prompt)=>gCall(gModel,prompt);
+/* 무료 한도(1분 · 하루)는 모델마다 따로 센다. 한도에 걸린 모델은 풀릴 때까지 쉬게 하고 다음 모델로 바로 넘어간다.
+   쉬는 모델에 다시 묻지 않으므로 한도를 더 까먹지 않는다. 하루 한도는 미국 태평양 시간 자정에 풀린다. */
+let gList=[];const GCOOL=GKEY+".cool";
+const gCool=()=>{try{return JSON.parse(localStorage.getItem(GCOOL)||"{}")||{};}catch(e){return {};}};
+function gRest(m,sec){const c=gCool();c[m]=Date.now()+sec*1000;try{localStorage.setItem(GCOOL,JSON.stringify(c));}catch(e){}}
+function dayLeft(){const [h,m,x]=new Date().toLocaleTimeString("en-GB",{timeZone:"America/Los_Angeles",hourCycle:"h23"}).split(":").map(Number);return 86400-(h*3600+m*60+x)+60;}
+const gReady=()=>{const c=gCool(),n=Date.now();return gList.filter(m=>!(c[m]>n));};
+const gBackAt=()=>{const c=gCool();return Math.min(...gList.map(m=>c[m]||0));};
+function gOutMsg(){const t=gBackAt(),s=Math.max(1,Math.ceil((t-Date.now())/1000));
+  return s<=120?`제미나이 무료 한도에 걸림 · ${s}초 뒤 다시 됨`:`제미나이 무료 사용량을 다 씀 · ${new Date(t).toLocaleTimeString("ko-KR",{hour:"numeric",minute:"2-digit"})}쯤 다시 됨`;}
+async function geminiFn(prompt){
+  for(let round=0;round<2;round++){
+    for(const m of gReady()){
+      if(gCool()[m]>Date.now())continue;
+      try{const r=await gCall(m,prompt);
+        if(gModel!==m){gModel=m;aiName="Gemini · "+m;}
+        return r;}
+      catch(e){
+        if(e.status===401||/API key/i.test(e.message))throw e;
+        if(e.status===429)gRest(m,e.day?dayLeft():Math.max(5,e.wait||60));
+        else if(e.slow||e.status>=500)gRest(m,30);
+        else if(e.status)gRest(m,86400);/* 이 키로 못 쓰는 모델 */
+        else throw e;/* 인터넷 끊김: 모델 탓이 아니다 */
+        console.warn("제미나이 모델 바꿈",m,e.message);}
+    }
+    const w=gBackAt()-Date.now();if(round||w>15000)break;await sleep(Math.max(0,w)+300);
+  }
+  const e=new Error("429");e.status=429;e.why=gOutMsg();throw e;
+}
 async function gConnect(){
   const key=gKey();if(!key)return false;
   let names=[];
@@ -384,12 +413,11 @@ async function gConnect(){
     names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/",""));}
   catch(e){aiWhy="제미나이에 접속하지 못함";return false;}
   const extra=names.filter(n=>/flash/.test(n)&&!/tts|live|image|audio|banana|omni|robot|computer|transcribe|embed/.test(n)).sort().reverse();
-  const order=[...new Set([localStorage.getItem(GKEY+".model")||"",...GPREF.filter(m=>names.includes(m)),...extra])].filter(Boolean);
-  for(const m of order){
-    try{await gCall(m,'{"ok":true} 를 그대로 출력한다.',1);gModel=m;localStorage.setItem(GKEY+".model",m);aiWhy="";return true;}
-    catch(e){if(e.status===400&&/API key/i.test(e.message)){aiWhy="제미나이 키가 맞지 않음";return false;}}
-  }
-  aiWhy="무료로 쓸 수 있는 제미나이 모델을 찾지 못함(잠시 뒤 다시)";return false;
+  const order=[...new Set([...GPREF.filter(m=>names.includes(m)),...extra])].filter(Boolean);
+  /* 시험 요청을 보내지 않는다(그것도 한도를 쓴다). 키 확인은 위의 모델 목록으로 끝났고, 못 쓰는 모델은 첫 판정 때 알아서 건너뛴다 */
+  gList=order.filter(m=>names.includes(m));
+  if(!gList.length){aiWhy="무료로 쓸 수 있는 제미나이 모델을 찾지 못함";return false;}
+  gModel=gReady()[0]||gList[0];aiWhy="";return true;
 }
 async function connectAI(){
   sampleFn=null;aiName="";aiBusy="인공 지능 연결을 확인하는 중";if(S.phase==="setup")render();
@@ -398,7 +426,7 @@ async function connectAI(){
     try{const r=await fetch(LOCAL_AI+"/ping",{cache:"no-store"});const j=await r.json();if(j.ok){sampleFn=localFn;aiName="이 노트북의 Claude";}aiWhy=j.ok?"":"도우미가 Claude 를 부르지 못함";}
     catch(e){aiWhy="";}
   }
-  if(!sampleFn&&gKey()){aiBusy="제미나이에 연결하는 중 · 몇 초 걸립니다";if(S.phase==="setup")render();if(await gConnect()){sampleFn=geminiFn;aiName="Gemini · "+gModel;}}
+  if(!sampleFn&&gKey()){aiBusy="제미나이에 연결하는 중 · 몇 초 걸립니다";if(S.phase==="setup")render();if(await gConnect()){sampleFn=geminiFn;aiName=gReady().length?"Gemini · "+gModel:gOutMsg();}}
   aiBusy="";if(S.phase==="setup")render();}
 connectAI();
 
@@ -551,12 +579,12 @@ function rSetup(){
   $("#netseg").onclick=e=>{const b=e.target.closest("button");if(!b)return;names();if(+b.dataset.v){c.net=1;netOn();pub();}else netOff();rSetup();};
   const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;S.gid=Math.random().toString(36).slice(2,7);
     if(c.net){ANS={};fbPut(c.room,"ans",null).catch(()=>{});}go(ph);};
-  if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();connectAI();};
+  if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();localStorage.removeItem(GCOOL);connectAI();};
   if($("#gOn")){const go2=()=>{/* 키 모양은 바뀔 수 있다(예: 점이 든 새 형식 AQ.…). 공백·보이지 않는 글자·따옴표만 걷어 내고, 맞는지는 구글 서버가 판정한다 */
     const k=$("#gKey").value.replace(/[\s\u200b-\u200d\ufeff"'`“”‘’]/g,"");if(!/^[\x21-\x7e]{20,}$/.test(k))return toast(k?"키 모양이 이상합니다 · AI Studio 에서 키 전체를 다시 복사해 주세요":"제미나이 API 키를 붙여 넣어 주세요");names();
-      localStorage.setItem(GKEY,k);localStorage.removeItem(GKEY+".model");aiWhy="제미나이 연결 중…";connectAI();};
+      localStorage.setItem(GKEY,k);localStorage.removeItem(GKEY+".model");localStorage.removeItem(GCOOL);aiWhy="제미나이 연결 중…";connectAI();};
     $("#gOn").onclick=go2;$("#gKey").onkeydown=e=>{if(e.key==="Enter")go2();};}
-  if($("#gOff"))$("#gOff").onclick=()=>{names();localStorage.removeItem(GKEY);localStorage.removeItem(GKEY+".model");sampleFn=null;gModel="";connectAI();};
+  if($("#gOff"))$("#gOff").onclick=()=>{names();localStorage.removeItem(GKEY);localStorage.removeItem(GKEY+".model");localStorage.removeItem(GCOOL);sampleFn=null;gModel="";connectAI();};
   $("#rules").onclick=()=>begin("rules");
   $("#start").onclick=()=>{begin("dealer");};
   if(resume)$("#resume").onclick=()=>{names();if(saved.teams.length!==S.teams.length)return toast("모둠 수를 바꾸면 이어 할 수 없습니다 · 새로 시작해 주세요");
@@ -719,7 +747,7 @@ async function submitHint(){
 }
 /* 힌트를 다 써도 기준(90%)을 못 넘으면 인공 지능이 히든 워드와 가장 가까운 단어를 직접 제시한다 */
 /* 인공 지능이 히든 워드와 가까운 힌트 후보를 n개 고르고, 각각을 평소처럼 판정해 높은 순으로 돌려준다 */
-async function aiCandidates(hidden,used,n){
+async function aiCandidates(hidden,used,n,stop){
   const prompt=`단어 추리 게임 "히든 워드"에서 힌트 단어를 고른다. 아래 히든 워드와 유사도가 가장 높을 한글 보통 명사 ${n}개를 가까운 순서로 고른다.
 유사도는 "힌트를 들은 중학생이 히든 워드를 얼마나 쉽게 떠올리는가"이다. 의미적 거리(뜻이 같음)·문맥적 공생(함께 떠오름)·관계적 구조(상위어·부분·도구·착용 대상 같은 직접 관계) 가운데 하나라도 아주 높으면 높다. 히든 워드의 뜻이 여럿이면(예: 대기 = 기다림 / 공기층) 뜻마다 골고루 고른다. 같은 것의 다른 이름, 함께 굳은 표현을 이루는 말, 뜻풀이에 들어가는 관계(종류·부분·재료·쓰임·장소·사람)를 먼저 고르고, 낯선 말은 고르지 않는다.
 조건: 한글 한 단어(1~10자)의 명사. 널리 알려진 고유 명사도 된다. 히든 워드 자체는 금지(히든 워드 글자가 들어간 다른 단어는 된다: 손 → 손가락). 이미 나온 힌트 금지.
@@ -732,8 +760,8 @@ async function aiCandidates(hidden,used,n){
   let ws=(JSON.parse(m[0]).words||[]).map(x=>String(x).trim());
   ws=[...new Set(ws)].filter(w=>/^[가-힣]{1,10}$/.test(w)&&w!==hidden&&!used.includes(w)).slice(0,n);
   const out=[];let i=0;
-  const worker=async()=>{while(i<ws.length){const w=ws[i++];try{const x=await judge(hidden,w);if(x.valid!==false)out.push({w,...x});}catch(e){}}};
-  await Promise.all(Array.from({length:Math.min(sampleFn===geminiFn?2:5,ws.length)},worker));
+  const worker=async()=>{while(i<ws.length){const w=ws[i++];try{const x=await judge(hidden,w);if(x.valid!==false)out.push({w,...x});if(stop&&x.score>=stop)i=ws.length;}catch(e){if(e.why)i=ws.length;}}};
+  await Promise.all(Array.from({length:Math.min(sampleFn===geminiFn?(stop?1:2):5,ws.length)},worker));
   return out.sort((a,b)=>b.score-a.score);
 }
 async function aiHint(why){
@@ -746,7 +774,7 @@ async function aiHint(why){
   let best=null;
   try{
     best=await Promise.race([(async()=>{
-      const ok=await aiCandidates(R.word,R.hints.map(h=>h.w),6);
+      const ok=await aiCandidates(R.word,R.hints.map(h=>h.w),6,sampleFn===geminiFn?c.th:0);/* 제미나이는 기준을 넘는 단어가 나오면 멈춰 요청을 아낀다 */
       return ok[0]||null;})(),sleep(60000).then(()=>null)]);
   }catch(e){best=null;}
   if(!best){o.remove();R.busy=false;save();rPlay();toast("인공 지능이 단어를 고르지 못했습니다");return;}
@@ -760,7 +788,7 @@ async function aiHint(why){
 }
 /* 판정이 한 번 실패해도 바로 손 입력으로 넘기지 않고 두 번 더 시도한다(시도마다 시간 제한 따로).
    실패하면 까닭을 남겨 손 입력 화면에 보여 준다 */
-function aiErrWhy(e){const m=String(e&&e.message||e||"");
+function aiErrWhy(e){if(e&&e.why)return e.why;const m=String(e&&e.message||e||"");
   if(e&&e.status===429||/429|quota|rate|RESOURCE_EXHAUSTED|rate_limited/i.test(m))return "요청이 몰려 인공 지능이 잠시 쉬는 중";
   if(/시간 초과/.test(m))return "인공 지능 응답이 너무 늦음";
   if(/형식|JSON|기준/.test(m))return "인공 지능 답을 읽지 못함";
@@ -774,10 +802,14 @@ async function judgeTry(hidden,hint,o){if(!sampleFn)return{retry:false,why:"인�
     const shoot=()=>{if(fin||sent>=3)return;sent++;
       if(sent>1&&o){const t=$(".ovt",o);if(t)t.textContent=`분석이 길어져 한 번 더 요청했습니다 (${sent}/3)`+(why?" · "+why:"");}
       judge(hidden,hint).then(end,e=>{why=aiErrWhy(e);console.warn("판정 실패",e);fails++;
-        if(e&&(e.status===400||e.status===401||e.status===403))return end({retry:false,why});
+        if(e&&(e.status===400||e.status===401||e.status===403||e.why))return end({retry:false,why});
         if(fails>=3)return end({retry:false,why});
         if(fails>=sent)timers.push(setTimeout(shoot,/쉬는 중/.test(why)?5000:800));});};
-    shoot();timers.push(setTimeout(shoot,12000),setTimeout(shoot,24000),setTimeout(()=>end({retry:false,why:why||"인공 지능 응답이 너무 늦음"}),50000));});}
+    shoot();
+    /* 제미나이는 geminiFn 이 늦은 모델을 스스로 바꾸므로 겹쳐 보내지 않는다(한도를 두 배로 쓴다) */
+    if(sampleFn===geminiFn)timers.push(setTimeout(()=>{const t=o&&$(".ovt",o);if(t)t.textContent="분석이 조금 길어지고 있습니다";},12000));
+    else timers.push(setTimeout(shoot,12000),setTimeout(shoot,24000));
+    timers.push(setTimeout(()=>end({retry:false,why:why||"인공 지능 응답이 너무 늦음"}),50000));});}
 function manual(o,w,why){return new Promise(res=>{
   o.querySelector(".in").innerHTML=`<div class="chip" style="font-size:44px;padding:12px 40px"></div><div class="ovt">인공 지능 응답을 받지 못했습니다${why?" · "+esc(why):""}\n다시 시도하거나, 선생님이 유사도를 직접 입력해 주세요 (0 ~ 99.9)</div>
    <div style="display:flex;gap:12px;align-items:center"><button class="btn gold" id="mre" type="button"${sampleFn?"":" disabled"}>다시 시도</button><input id="msc" inputmode="decimal" aria-label="유사도 퍼센트"><button class="btn" id="mok" type="button">공개</button><button class="btn ghost" id="mno" type="button">힌트 취소</button></div>`;

@@ -88,6 +88,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd84a;outline-offse
 .ai.busy{background:#dff1ff;color:#0b4f7c}.ai.busy::after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ai.busy::after{animation:none}}
+.setup select,.setup #rname{flex:1;min-width:0;font:700 17px var(--body);padding:6px 10px;border:2px solid #6c5fb0;border-radius:5px;background:#fff;color:var(--ink)}
 .gk{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gk input{font:500 16px var(--body);padding:6px 10px;width:230px;border:2px solid #6c5fb0;border-radius:5px;background:#fff;color:var(--ink)}
 .setup .go{display:flex;gap:12px;margin-top:auto;flex-wrap:wrap}
 .note{font-size:15px;line-height:1.5;color:#3a3160}
@@ -248,7 +249,7 @@ const TOKEN=`<svg class="token" viewBox="0 0 60 70" aria-hidden="true"><defs><li
 const ENVC=["#c9252c","#f1dc1e","#3f8a4a","#1e9be0","#1c5fc2","#b9a5ea","#f08a24","#e85d9a"];
 const ENVN=["빨강","노랑","초록","하늘","파랑","보라","주황","분홍"];
 const envHTML=(i,tag="div",extra="")=>`<${tag} class="env ${extra}" data-i="${i}" style="background:${ENVC[i]}" ${tag==="button"?'type="button" aria-label="봉투 '+(i+1)+'"':""}><svg viewBox="0 0 300 130" preserveAspectRatio="none"><polyline points="0,0 150,62 300,0" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="2"/></svg></${tag}>`;
-const TITLE=`<div class="title"><span class="badge">학기말 매치</span><h1>히든 워드</h1></div>`;
+const TITLE={toString:()=>`<div class="title"><span class="badge">학기말 매치${typeof CUR==="string"&&CUR&&ROOMS[CUR]?" · "+esc(ROOMS[CUR].name):""}</span><h1>히든 워드</h1></div>`};
 
 /* 봉투 단어: 연관어(95% 이상 힌트)가 10개 안팎 나오는 단어만. 연상이 적은 단어는 뺐다(12-08).
    12-24: 161개를 모두 판정해 95% 힌트가 9개가 안 되는 11개를 뺐다: 방학 교복 가방 체육 바나나 우산 딸기 양말 냉장고 온도 자석 */
@@ -283,9 +284,57 @@ const DEF={phase:"setup",teams:["1모둠","2모둠","3모둠","4모둠","5모둠
 /* Claude 아티팩트 안에서는 바깥 서버로 나가는 연결이 막혀 있어 모둠 디벗 제출을 쓸 수 없다 */
 const NETOK=!(window.claude&&window.claude.use);
 try{const r=NETOK&&localStorage.getItem("hiddenword.room");if(r){DEF.cfg.net=1;DEF.cfg.room=r;DEF.cfg.dkey=localStorage.getItem("hiddenword.dkey")||"";}}catch(e){}
-let S=JSON.parse(JSON.stringify(DEF)), saved=null;
-try{saved=JSON.parse(localStorage.getItem("hiddenword.v2")||"null");}catch(e){}
-function save(){try{localStorage.setItem("hiddenword.v2",JSON.stringify(S));}catch(e){}pub();pubD();}
+/* ---------- 반별 방 ----------
+   반마다 이름 붙인 방을 따로 두고, 방마다 하던 게임을 그대로 남긴다(다른 반이 새로 시작해도 지워지지 않는다).
+   ROOMS = { 방 id: { name, at(마지막 저장 시각), S(게임 상태) } }. 이 브라우저(localStorage)에 늘 저장하고,
+   Claude 아티팩트에서는 로그인한 선생님 계정의 개인 저장소(db · data/users/<id>/hw_<방 id>)에도 저장해 다른 기기 · 브라우저에서도 이어 한다. */
+const clone=o=>JSON.parse(JSON.stringify(o));
+const RK="hiddenword.rooms",CK="hiddenword.cur",RMAX=20;
+let ROOMS={},CUR="",newName="",delArm=0,newArm=0;
+try{ROOMS=JSON.parse(localStorage.getItem(RK)||"{}")||{};CUR=localStorage.getItem(CK)||"";}catch(e){}
+try{/* 옛 저장(방 하나)은 "이전 게임" 방으로 옮긴다 */
+  const o=JSON.parse(localStorage.getItem("hiddenword.v2")||"null");
+  if(o&&o.phase&&o.phase!=="setup"&&!Object.keys(ROOMS).length){ROOMS.r0={name:"이전 게임",at:Date.now(),S:o};CUR="r0";localStorage.setItem(RK,JSON.stringify(ROOMS));}
+  localStorage.removeItem("hiddenword.v2");}catch(e){}
+let S=clone(DEF), saved=null;
+const storeRooms=()=>{try{localStorage.setItem(RK,JSON.stringify(ROOMS));}catch(e){}};
+/* 방을 고른다: 그 방에 하던 게임이 있으면 saved 에 올려 [이어 하기]로 돌아가게 하고, 모둠 · 진행 방식도 그 방의 것으로 맞춘다 */
+function pickRoom(id){CUR=ROOMS[id]?id:"";try{localStorage.setItem(CK,CUR);}catch(e){}
+  const r=ROOMS[CUR],keep={net:S.cfg.net,room:S.cfg.room,dkey:S.cfg.dkey,voice:S.cfg.voice};
+  saved=r&&r.S&&r.S.phase&&r.S.phase!=="setup"?clone(r.S):null;
+  S=clone(DEF);Object.assign(S.cfg,keep);
+  if(saved){S.teams=saved.teams.map(t=>({name:t.name,score:0}));S.cfg=Object.assign({},DEF.cfg,saved.cfg,keep);}}
+pickRoom(CUR);
+const roomInfo=r=>{const g=r&&r.S;if(!g||!g.phase||g.phase==="setup")return "시작 전";const tot=g.teams.length*2,d=new Date(r.at);
+  return (g.phase==="final"||g.turn>=tot?"끝남":"Round "+(g.turn+1)+"/"+tot)+" · "+(d.getMonth()+1)+"/"+d.getDate();};
+/* Claude 계정 저장. 시계 값(남은 시간)만 바뀐 것은 다시 쓰지 않는다 */
+let CL=null,cState=window.claude&&window.claude.use?"wait":"",cErr=false,cBusy=false;const cDirty={},cSent={};
+const cKey=o=>JSON.stringify(o,(k,v)=>k==="left"||k==="aleft"||k==="busy"||k==="fresh"?undefined:v);
+function cloudPut(id){if(!CL)return;cDirty[id]=1;cFlush();}
+async function cFlush(){if(cBusy||!CL)return;cBusy=true;let id="";
+  try{while((id=Object.keys(cDirty)[0])){delete cDirty[id];const r=ROOMS[id];
+      if(!r){await CL.doc("hw_"+id).delete();delete cSent[id];continue;}
+      if(!r.S)continue;const k=cKey(r.S);if(cSent[id]===k)continue;
+      await CL.doc("hw_"+id).set({name:r.name,at:r.at,s:JSON.stringify(r.S)});cSent[id]=k;}
+    if(cErr){cErr=false;if(S.phase==="setup")render();}}
+  catch(e){if(id)cDirty[id]=1;if(!cErr){cErr=true;if(S.phase==="setup")render();}}/* 다음 저장 때 다시 보낸다 */
+  cBusy=false;}
+async function cloudInit(){
+  if(cState!=="wait")return;
+  try{const [db,user]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);const uid=db&&user&&await user.id();
+    if(!uid){cState="off";if(S.phase==="setup")render();return;}
+    const col=db.collection("data/users/"+uid),snap=await col.get();let newer=false;
+    snap.docs.forEach(d=>{if(d.id.indexOf("hw_")!==0)return;const id=d.id.slice(3),v=d.data()||{};let g=null;try{g=JSON.parse(v.s);}catch(e){}
+      if(!g)return;cSent[id]=cKey(g);
+      /* ponytail: 더 나중에 저장한 쪽이 이긴다. 한 기기에서 지운 방이 다른 기기에 남아 있으면 되살아날 수 있다 */
+      if(!ROOMS[id]||(+v.at||0)>ROOMS[id].at){ROOMS[id]={name:String(v.name||"방").slice(0,12),at:+v.at||0,S:g};if(id===CUR||!CUR)newer=true;}});
+    CL=col;cState="on";storeRooms();
+    Object.keys(ROOMS).forEach(id=>{if(ROOMS[id].S&&cSent[id]!==cKey(ROOMS[id].S))cDirty[id]=1;});cFlush();
+    if(S.phase==="setup"){if(newer)pickRoom(CUR||Object.keys(ROOMS).sort((a,b)=>ROOMS[b].at-ROOMS[a].at)[0]);render();}}
+  catch(e){cState="off";if(S.phase==="setup")render();}}
+function save(){
+  if(S.phase!=="setup"&&CUR&&ROOMS[CUR]){ROOMS[CUR]={name:ROOMS[CUR].name,at:Date.now(),S:clone(S)};storeRooms();cloudPut(CUR);}
+  pub();pubD();}
 
 /* ---------- 모둠 디벗 연결 ----------
    모둠마다 디벗 한 대로 정답을 내면 교실 화면에 뜬다. 별 파티 · 우주의 숲과 같은 무료 Firebase 를 쓴다(경로 rooms/hidden_<방 번호>).
@@ -551,9 +600,14 @@ function render(){clearInterval(timer);timer=null;$$(".ov",stage).forEach(e=>e.r
 /* ---------- 1. 설정 ---------- */
 function rSetup(){
   const c=S.cfg,seg=(k,vals,unit="")=>`<span class="seg" data-k="${k}">${vals.map(v=>`<button type="button" class="${c[k]===v?"on":""}" data-v="${v}">${v}${unit}</button>`).join("")}</span>`;
-  const resume=saved&&saved.phase&&saved.phase!=="setup";
+  const resume=saved&&saved.phase&&saved.phase!=="setup",over=resume&&(saved.phase==="final"||saved.turn>=saved.teams.length*2);
+  const ids=Object.keys(ROOMS).sort((a,b)=>ROOMS[b].at-ROOMS[a].at);
+  const where=cState==="on"?(cErr?"계정 저장에 실패해 지금은 이 브라우저에만 저장됩니다":"이 브라우저와 Claude 계정에 저장됩니다(다른 기기에서도 이어 하기)"):cState==="wait"?"Claude 계정 저장을 연결하는 중…":cState==="off"?"이 브라우저에만 저장됩니다(Claude 에 로그인하면 계정에도 저장)":"이 브라우저에 저장됩니다";
   view.innerHTML=TITLE+`<div class="setup">
-   <div class="panel"><h2>참가 모둠</h2>
+   <div class="panel"><h2>반 · 방</h2>
+    <div class="row"><select id="rsel" aria-label="방 고르기">${ids.map(id=>`<option value="${id}" ${id===CUR?"selected":""}>${esc(ROOMS[id].name)} · ${roomInfo(ROOMS[id])}</option>`).join("")}<option value="" ${CUR?"":"selected"}>＋ 새 방 만들기</option></select>
+      ${CUR?`<button type="button" class="ai" id="rdel" style="cursor:pointer;align-self:center">${delArm?"한 번 더 누르면 지웁니다":"이 방 지우기"}</button>`:`<input id="rname" maxlength="12" autocomplete="off" placeholder="새 방 이름 · 예: 2-3" aria-label="새 방 이름" value="${esc(newName)}">`}</div>
+    <p class="note">방마다 하던 게임이 따로 남습니다 · ${ids.length} / ${RMAX}개 · ${where}</p>
     <div class="row"><span>모둠 수</span>${`<span class="seg" id="tn">${[2,3,4,5,6,7,8].map(n=>`<button type="button" class="${S.teams.length===n?"on":""}" data-v="${n}">${n}</button>`).join("")}</span>`}</div>
     <div class="teams">${S.teams.map((t,i)=>`<label for="t${i}">${i+1}<input id="t${i}" maxlength="8" value="${esc(t.name)}"></label>`).join("")}</div>
     ${NETOK?"":`<p class="note">모둠 디벗으로 정답을 받으려면 <a href="https://moonclipse-t.github.io/hidden_word/" target="_blank" rel="noopener">깃허브 주소 ↗</a>에서 열어 주세요. 이 화면에서는 화이트보드로 진행합니다.</p>`}
@@ -570,7 +624,7 @@ function rSetup(){
     <div class="row"><span>정답 적는 시간</span>${seg("ansSec",[20,30,60],"초")}</div>
     ${aiBusy?`<span class="ai busy" role="status">${esc(aiBusy)}</span>`:`<span class="ai ${sampleFn?"":"off"}">${sampleFn?"유사도 판정 인공 지능 연결됨 · "+esc(aiName):"인공 지능 연결 안 됨 · 유사도를 직접 입력합니다"+(aiWhy?" ("+esc(aiWhy)+")":"")}</span>${sampleFn?(sampleFn===geminiFn?`<button type="button" class="ai" id="gOff" style="cursor:pointer">제미나이 키 지우기</button>`:""):`<div class="gk"><input id="gKey" type="password" autocomplete="off" spellcheck="false" placeholder="무료 제미나이 API 키" aria-label="제미나이 API 키"><button type="button" class="ai" id="gOn" style="cursor:pointer">제미나이로 연결</button><a class="ai" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener" style="text-decoration:none">무료 키 받기 ↗</a></div>
     <div class="gk"><button type="button" class="ai" id="aiRetry" style="cursor:pointer">다시 연결</button><a class="ai" href="https://claude.ai/artifact/6JNqa5oycaq9LQ512oTGkC" target="_blank" rel="noopener" style="text-decoration:none">Claude 로 하기 (로그인 필요) ↗</a></div>`}`}
-    <div class="go">${resume?`<button class="btn gold" id="resume" type="button">하던 게임 이어 하기</button>`:""}
+    <div class="go">${resume?`<button class="btn gold" id="resume" type="button">${over?"최종 결과 보기":"하던 게임 이어 하기 · Round "+(saved.turn+1)+"/"+saved.teams.length*2}</button>`:""}
       <button class="btn" id="rules" type="button">규칙 설명 듣기</button><button class="btn ${resume?"ghost":"gold"}" id="start" type="button">바로 시작</button></div>
    </div></div>`;
   const names=()=>S.teams.forEach((t,i)=>{const v=$("#t"+i).value.trim();t.name=v||(i+1)+"모둠";});
@@ -578,7 +632,17 @@ function rSetup(){
     while(S.teams.length<n)S.teams.push({name:(S.teams.length+1)+"모둠",score:0});S.teams.length=n;rSetup();};
   $$(".seg[data-k]").forEach(sg=>sg.onclick=e=>{const b=e.target.closest("button");if(!b)return;names();c[sg.dataset.k]=+b.dataset.v;rSetup();});
   $("#netseg").onclick=e=>{const b=e.target.closest("button");if(!b)return;names();if(+b.dataset.v){c.net=1;netOn();pub();}else netOff();rSetup();};
-  const begin=ph=>{names();S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;S.gid=Math.random().toString(36).slice(2,7);
+  $("#rsel").onchange=e=>{delArm=0;newArm=0;pickRoom(e.target.value);rSetup();if(!CUR&&$("#rname"))$("#rname").focus();};
+  if($("#rname"))$("#rname").oninput=e=>{newName=e.target.value;};
+  if($("#rdel"))$("#rdel").onclick=()=>{if(!delArm){delArm=1;setTimeout(()=>{if(delArm){delArm=0;if(S.phase==="setup")rSetup();}},3000);return rSetup();}
+    const id=CUR;delArm=0;delete ROOMS[id];storeRooms();cloudPut(id);pickRoom("");rSetup();};
+  const begin=ph=>{names();
+    if(!CUR){const nm=newName.trim().slice(0,12)||"방 "+(ids.length+1);
+      if(ids.length>=RMAX)return toast("방은 "+RMAX+"개까지입니다 · 안 쓰는 방을 지워 주세요");
+      if(ids.some(id=>ROOMS[id].name===nm))return toast("같은 이름의 방이 있습니다 · 위에서 그 방을 고르거나 다른 이름을 적어 주세요");
+      CUR="r"+Math.random().toString(36).slice(2,8);ROOMS[CUR]={name:nm,at:Date.now(),S:null};newName="";try{localStorage.setItem(CK,CUR);}catch(e){}}
+    else if(resume&&!over&&!newArm){newArm=1;setTimeout(()=>{newArm=0;},5000);return toast("「"+ROOMS[CUR].name+"」 방에 하던 게임이 있습니다 · 지우고 새로 시작하려면 한 번 더 눌러 주세요");}
+    newArm=0;S.teams.forEach(t=>t.score=0);S.turn=0;deal();S.round=null;S.ri=0;saved=null;S.gid=Math.random().toString(36).slice(2,7);
     if(c.net){ANS={};fbPut(c.room,"ans",null).catch(()=>{});}go(ph);};
   if($("#aiRetry"))$("#aiRetry").onclick=()=>{names();localStorage.removeItem(GCOOL);connectAI();};
   if($("#gOn")){const go2=()=>{/* 키 모양은 바뀔 수 있다(예: 점이 든 새 형식 AQ.…). 공백·보이지 않는 글자·따옴표만 걷어 내고, 맞는지는 구글 서버가 판정한다 */
@@ -919,7 +983,7 @@ function dealerPhone(){
     ok.onclick=()=>{const w=sel||norm(dw.value);if(/^[가-힣]{1,8}$/.test(w))send(w);};
   }
 }
-if(/[?&]dealer=/.test(location.search))dealerPhone();else if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();pubD();}
+if(/[?&]dealer=/.test(location.search))dealerPhone();else if(/[?&](s|room)\b/.test(location.search))student();else{if(S.cfg.net)netOn();render();pubD();cloudInit();}
 </script>
 </body>
 </html>
